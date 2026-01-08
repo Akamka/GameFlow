@@ -1,26 +1,75 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --canvas: #0d0f14;
+  --canvas-soft: #141824;
+  --panel: #151a28;
+  --panel-soft: #1a2032;
+  --ink: #f5f2ec;
+  --ink-soft: #b8b4ae;
+  --line: rgba(245, 242, 236, 0.12);
+  --accent: #ffb347;
+  --accent-2: #67e8f9;
+  --accent-3: #f472b6;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --color-background: var(--canvas);
+  --color-foreground: var(--ink);
+  --color-muted: var(--ink-soft);
+  --color-border: var(--line);
+  --color-panel: var(--panel);
+  --color-panel-soft: var(--panel-soft);
+  --color-accent: var(--accent);
+  --color-accent-2: var(--accent-2);
+  --color-accent-3: var(--accent-3);
+  --font-sans: var(--font-fraunces);
+  --font-mono: var(--font-space-mono);
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background:
+    radial-gradient(900px 900px at 10% -10%, rgba(255, 179, 71, 0.25), transparent 55%),
+    radial-gradient(800px 800px at 110% 0%, rgba(103, 232, 249, 0.2), transparent 50%),
+    radial-gradient(700px 700px at 50% 100%, rgba(244, 114, 182, 0.18), transparent 55%),
+    linear-gradient(180deg, var(--canvas), var(--canvas-soft));
+  color: var(--ink);
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+}
+
+.panel {
+  background: linear-gradient(160deg, rgba(21, 26, 40, 0.95), rgba(14, 16, 24, 0.92));
+  border: 1px solid var(--line);
+  border-radius: 28px;
+  box-shadow: 0 30px 60px -40px rgba(0, 0, 0, 0.7);
+  backdrop-filter: blur(6px);
+}
+
+.panel-soft {
+  background: rgba(26, 32, 50, 0.75);
+  border: 1px solid var(--line);
+  border-radius: 22px;
+}
+
+.chip {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 12px;
+  color: var(--ink-soft);
+  background: rgba(245, 242, 236, 0.05);
+}
+
+.ink-soft {
+  color: var(--ink-soft);
+}
+
+.accent-title {
+  font-family: var(--font-sans);
+  letter-spacing: -0.02em;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  letter-spacing: 0.02em;
 }

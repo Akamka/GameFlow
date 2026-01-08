@@ -1,0 +1,57 @@
+import { NextResponse } from "next/server";
+import { TaskPriority, TaskStatus } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
+import { resolveProjectId } from "@/lib/data";
+
+export async function GET(
+  _request: Request,
+  { params }: { params: { projectId: string } }
+) {
+  const resolvedProjectId = await resolveProjectId(params.projectId);
+
+  if (!resolvedProjectId) {
+    return NextResponse.json({ data: [] });
+  }
+
+  const tasks = await prisma.task.findMany({
+    where: { projectId: resolvedProjectId },
+    include: { epic: true, assignee: true },
+    orderBy: [{ updatedAt: "desc" }],
+  });
+
+  return NextResponse.json({ data: tasks });
+}
+
+export async function POST(
+  request: Request,
+  { params }: { params: { projectId: string } }
+) {
+  const resolvedProjectId = await resolveProjectId(params.projectId);
+
+  if (!resolvedProjectId) {
+    return NextResponse.json(
+      { error: "Project not found" },
+      { status: 404 }
+    );
+  }
+
+  const body = await request.json();
+  const title = String(body?.title ?? "").trim();
+
+  if (!title) {
+    return NextResponse.json({ error: "Title is required" }, { status: 400 });
+  }
+
+  const task = await prisma.task.create({
+    data: {
+      projectId: resolvedProjectId,
+      title,
+      description: body?.description ?? null,
+      status: (body?.status ?? TaskStatus.BACKLOG) as TaskStatus,
+      priority: (body?.priority ?? TaskPriority.P2) as TaskPriority,
+      dueDate: body?.dueDate ? new Date(body.dueDate) : null,
+    },
+  });
+
+  return NextResponse.json({ data: task }, { status: 201 });
+}

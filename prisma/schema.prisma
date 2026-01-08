@@ -1,0 +1,351 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum TeamRole {
+  OWNER
+  LEAD
+  MEMBER
+  VIEWER
+}
+
+enum ProjectStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+enum TaskPriority {
+  P0
+  P1
+  P2
+  P3
+}
+
+enum TaskStatus {
+  BACKLOG
+  TODO
+  IN_PROGRESS
+  REVIEW
+  DONE
+  BLOCKED
+}
+
+enum ProgressMode {
+  AUTO
+  MANUAL
+}
+
+enum NotificationType {
+  ASSIGNED
+  DUE_SOON
+  OVERDUE
+  MENTION
+  STATUS_CHANGE
+  BLOCKED
+  SPRINT_START
+  SPRINT_END
+}
+
+enum EntityType {
+  TASK
+}
+
+enum EstimateUnit {
+  HOURS
+  POINTS
+}
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  name      String
+  avatarUrl String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  memberships      TeamMember[]
+  ownedEpics       Epic[]        @relation("EpicOwner")
+  reportedTasks    Task[]        @relation("TaskReporter")
+  assignedTasks    Task[]        @relation("TaskAssignee")
+  assignedSubtasks Subtask[]     @relation("SubtaskAssignee")
+  comments         Comment[]
+  notifications    Notification[]
+  activityLogs     ActivityLog[] @relation("ActivityActor")
+}
+
+model Team {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  members  TeamMember[]
+  projects Project[]
+}
+
+model TeamMember {
+  id        String   @id @default(cuid())
+  teamId    String
+  userId    String
+  role      TeamRole @default(MEMBER)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  team Team @relation(fields: [teamId], references: [id])
+  user User @relation(fields: [userId], references: [id])
+
+  @@unique([teamId, userId])
+}
+
+model Project {
+  id                  String        @id @default(cuid())
+  teamId              String
+  name                String
+  description         String?
+  status              ProjectStatus @default(ACTIVE)
+  defaultSprintLength Int           @default(14)
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+
+  team         Team          @relation(fields: [teamId], references: [id])
+  milestones   Milestone[]
+  sprints      Sprint[]
+  epics        Epic[]
+  tasks        Task[]
+  labels       Label[]
+  notes        StickyNote[]
+  activityLogs ActivityLog[]
+
+  @@index([teamId])
+}
+
+model Milestone {
+  id        String   @id @default(cuid())
+  projectId String
+  name      String
+  startDate DateTime
+  dueDate   DateTime
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id])
+  epics   Epic[]
+  tasks   Task[]
+
+  @@index([projectId])
+}
+
+model Sprint {
+  id        String   @id @default(cuid())
+  projectId String
+  name      String
+  startDate DateTime
+  endDate   DateTime
+  goal      String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id])
+  tasks   Task[]
+
+  @@index([projectId])
+}
+
+model Epic {
+  id          String   @id @default(cuid())
+  projectId   String
+  milestoneId String?
+  name        String
+  color       String   @default("#64748b")
+  description String?
+  ownerId     String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  project   Project   @relation(fields: [projectId], references: [id])
+  milestone Milestone? @relation(fields: [milestoneId], references: [id])
+  owner     User?     @relation("EpicOwner", fields: [ownerId], references: [id])
+  tasks     Task[]
+
+  @@index([projectId])
+  @@index([milestoneId])
+}
+
+model Task {
+  id             String       @id @default(cuid())
+  projectId      String
+  epicId         String?
+  milestoneId    String?
+  sprintId       String?
+  title          String
+  description    String?
+  priority       TaskPriority @default(P2)
+  status         TaskStatus   @default(BACKLOG)
+  assigneeId     String?
+  reporterId     String?
+  startDate      DateTime?
+  dueDate        DateTime?
+  estimate       Int?
+  estimateUnit   EstimateUnit?
+  spent          Int?
+  progressMode   ProgressMode @default(AUTO)
+  progressManual Int          @default(0)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  project   Project    @relation(fields: [projectId], references: [id])
+  epic      Epic?      @relation(fields: [epicId], references: [id])
+  milestone Milestone? @relation(fields: [milestoneId], references: [id])
+  sprint    Sprint?    @relation(fields: [sprintId], references: [id])
+  assignee  User?      @relation("TaskAssignee", fields: [assigneeId], references: [id])
+  reporter  User?      @relation("TaskReporter", fields: [reporterId], references: [id])
+
+  subtasks     Subtask[]
+  attachments  Attachment[]
+  labels       TaskLabel[]
+  blockedBy    TaskDependency[] @relation("BlockedBy")
+  blocking     TaskDependency[] @relation("Blocking")
+
+  @@index([projectId])
+  @@index([status])
+  @@index([assigneeId])
+}
+
+model TaskDependency {
+  id        String   @id @default(cuid())
+  blockerId String
+  blockedId String
+  createdAt DateTime @default(now())
+
+  blocker Task @relation("Blocking", fields: [blockerId], references: [id])
+  blocked Task @relation("BlockedBy", fields: [blockedId], references: [id])
+
+  @@unique([blockerId, blockedId])
+  @@index([blockedId])
+}
+
+model Subtask {
+  id         String   @id @default(cuid())
+  taskId     String
+  title      String
+  done       Boolean  @default(false)
+  assigneeId String?
+  estimate   Int?
+  dueDate    DateTime?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  task     Task  @relation(fields: [taskId], references: [id])
+  assignee User? @relation("SubtaskAssignee", fields: [assigneeId], references: [id])
+
+  @@index([taskId])
+}
+
+model Comment {
+  id             String     @id @default(cuid())
+  entityType     EntityType @default(TASK)
+  entityId       String
+  authorId       String
+  body           String
+  mentionUserIds String[]   @default([])
+  createdAt      DateTime   @default(now())
+
+  author User @relation(fields: [authorId], references: [id])
+
+  @@index([entityType, entityId])
+  @@index([authorId])
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  type      NotificationType
+  readAt    DateTime?
+  payload   Json
+  createdAt DateTime         @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+}
+
+model ActivityLog {
+  id         String     @id @default(cuid())
+  projectId  String
+  actorId    String
+  action     String
+  entityType EntityType
+  entityId   String
+  before     Json?
+  after      Json?
+  createdAt  DateTime   @default(now())
+
+  project Project @relation(fields: [projectId], references: [id])
+  actor   User    @relation("ActivityActor", fields: [actorId], references: [id])
+
+  @@index([projectId])
+  @@index([entityType, entityId])
+}
+
+model Label {
+  id        String   @id @default(cuid())
+  projectId String
+  name      String
+  color     String   @default("#94a3b8")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  project Project    @relation(fields: [projectId], references: [id])
+  tasks   TaskLabel[]
+
+  @@unique([projectId, name])
+  @@index([projectId])
+}
+
+model TaskLabel {
+  id      String @id @default(cuid())
+  taskId  String
+  labelId String
+
+  task  Task  @relation(fields: [taskId], references: [id])
+  label Label @relation(fields: [labelId], references: [id])
+
+  @@unique([taskId, labelId])
+  @@index([labelId])
+}
+
+model Attachment {
+  id        String   @id @default(cuid())
+  taskId    String
+  name      String
+  url       String
+  mimeType  String?
+  size      Int?
+  createdAt DateTime @default(now())
+
+  task Task @relation(fields: [taskId], references: [id])
+
+  @@index([taskId])
+}
+
+model StickyNote {
+  id        String   @id @default(cuid())
+  projectId String
+  title     String
+  body      String?
+  color     String   @default("amber")
+  posX      Int      @default(32)
+  posY      Int      @default(32)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id])
+
+  @@index([projectId])
+}

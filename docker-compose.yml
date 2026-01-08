@@ -1,0 +1,21 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: GameFlowDB
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: gameflow
+      POSTGRES_PASSWORD: gameflow
+      POSTGRES_DB: gameflow
+    ports:
+      - "5432:5432"
+    volumes:
+      - gameflow_db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gameflow"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  gameflow_db:
