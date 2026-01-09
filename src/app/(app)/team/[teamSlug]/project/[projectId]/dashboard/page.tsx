@@ -1,4 +1,12 @@
-import { getActivityForProject, getTasksForProject, normalizeParam } from "@/lib/data";
+import {
+  getActivityForProject,
+  getTasksForProject,
+  normalizeParam,
+  resolveProjectId,
+} from "@/lib/data";
+import { getSessionUser } from "@/lib/auth";
+import { getRoleForProject, hasRole } from "@/lib/rbac";
+import { redirect } from "next/navigation";
 
 function formatDate(date: Date | null) {
   if (!date) return "--";
@@ -33,24 +41,63 @@ export default async function DashboardPage({
   params: Promise<{ projectId: string }>;
 }) {
   const { projectId } = await params;
-  const safeProjectId = normalizeParam(projectId, "demo");
+  const safeProjectId = normalizeParam(projectId, "");
+  const sessionUser = await getSessionUser();
+  if (!sessionUser) {
+    redirect("/login");
+  }
+  if (!safeProjectId) {
+    redirect("/select");
+  }
+  const resolvedProjectId = await resolveProjectId(safeProjectId);
+  if (!resolvedProjectId) {
+    return null;
+  }
   const now = new Date();
   const tasks = await getTasksForProject(safeProjectId);
   const activity = await getActivityForProject(safeProjectId);
+  const role = await getRoleForProject(sessionUser.id, resolvedProjectId);
+  if (!hasRole(role, "VIEWER")) {
+    return (
+      <div className="panel p-6 text-sm text-muted">
+        You do not have access to this project.
+      </div>
+    );
+  }
   const total = tasks.length;
   const done = tasks.filter((task) => task.status === "DONE").length;
   const blocked = tasks.filter((task) => task.status === "BLOCKED").length;
+  const inProgress = tasks.filter((task) => task.status === "IN_PROGRESS").length;
+  const backlog = tasks.filter((task) => task.status === "BACKLOG").length;
   const progressPercent = total ? Math.round((done / total) * 100) : 0;
 
-  const myWork = tasks
-    .filter((task) => task.assignee?.name)
-    .slice(0, 3)
-    .map((task) => ({
-      title: task.title,
-      due: formatDate(task.dueDate),
-      priority: task.priority,
-      status: task.status,
-    }));
+  const myTasks = tasks
+    .filter((task) => task.assigneeId === sessionUser.id)
+    .sort((a, b) => {
+      const aTime = a.dueDate?.getTime() ?? Number.MAX_SAFE_INTEGER;
+      const bTime = b.dueDate?.getTime() ?? Number.MAX_SAFE_INTEGER;
+      return aTime - bTime;
+    });
+
+  const myWork = myTasks.slice(0, 4).map((task) => ({
+    title: task.title,
+    due: formatDate(task.dueDate),
+    priority: task.priority,
+    status: task.status,
+  }));
+
+  const dueSoon = tasks
+    .filter((task) => task.dueDate)
+    .filter((task) => {
+      const days = (task.dueDate!.getTime() - now.getTime()) / 86400000;
+      return days >= 0 && days <= 3;
+    })
+    .sort((a, b) => a.dueDate!.getTime() - b.dueDate!.getTime())
+    .slice(0, 4);
+
+  const blockedTasks = tasks
+    .filter((task) => task.status === "BLOCKED")
+    .slice(0, 4);
 
   const teamLoad = tasks.reduce<Record<string, { name: string; inProgress: number; dueSoon: number; blocked: number }>>(
     (acc, task) => {
@@ -151,6 +198,86 @@ export default async function DashboardPage({
                 </div>
               ))
             )}
+          </div>
+        </section>
+
+        <section className="panel col-span-12 p-5 lg:col-span-4">
+          <h2 className="accent-title text-lg font-semibold">Due soon</h2>
+          <div className="mt-4 space-y-3 text-sm">
+            {dueSoon.length === 0 ? (
+              <div className="panel-soft px-4 py-3 text-muted">
+                No tasks due in the next 3 days.
+              </div>
+            ) : (
+              dueSoon.map((task) => (
+                <div
+                  key={task.id}
+                  className="panel-soft flex items-center justify-between px-4 py-3"
+                >
+                  <div>
+                    <div className="font-medium">{task.title}</div>
+                    <div className="text-xs text-muted">
+                      {task.assignee?.name ?? "Unassigned"}
+                    </div>
+                  </div>
+                  <div className="text-right text-xs text-muted">
+                    <div className="font-medium text-foreground">
+                      {task.priority}
+                    </div>
+                    <div>{formatDate(task.dueDate)}</div>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </section>
+
+        <section className="panel col-span-12 p-5 lg:col-span-4">
+          <h2 className="accent-title text-lg font-semibold">Blocked tasks</h2>
+          <div className="mt-4 space-y-3 text-sm">
+            {blockedTasks.length === 0 ? (
+              <div className="panel-soft px-4 py-3 text-muted">
+                No blocked tasks right now.
+              </div>
+            ) : (
+              blockedTasks.map((task) => (
+                <div
+                  key={task.id}
+                  className="panel-soft flex items-center justify-between px-4 py-3"
+                >
+                  <div>
+                    <div className="font-medium">{task.title}</div>
+                    <div className="text-xs text-muted">
+                      {task.assignee?.name ?? "Unassigned"}
+                    </div>
+                  </div>
+                  <div className="text-right text-xs text-muted">
+                    <div className="font-medium text-foreground">
+                      {task.priority}
+                    </div>
+                    <div>Blocked</div>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </section>
+
+        <section className="panel col-span-12 p-5 lg:col-span-4">
+          <h2 className="accent-title text-lg font-semibold">Now</h2>
+          <div className="mt-4 grid gap-3 text-sm">
+            <div className="panel-soft flex items-center justify-between px-4 py-3">
+              <span>In progress</span>
+              <span className="font-semibold text-foreground">{inProgress}</span>
+            </div>
+            <div className="panel-soft flex items-center justify-between px-4 py-3">
+              <span>Backlog</span>
+              <span className="font-semibold text-foreground">{backlog}</span>
+            </div>
+            <div className="panel-soft flex items-center justify-between px-4 py-3">
+              <span>Blocked</span>
+              <span className="font-semibold text-foreground">{blocked}</span>
+            </div>
           </div>
         </section>
 

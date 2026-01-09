@@ -1,6 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useRouter } from "next/navigation";
 
 type Note = {
@@ -22,6 +29,8 @@ type ColorOption = {
 type NotesBoardProps = {
   notes: Note[];
   colors: ColorOption[];
+  snapEnabled?: boolean;
+  canEdit?: boolean;
 };
 
 type DragState = {
@@ -35,6 +44,10 @@ type Rect = {
   top: number;
   right: number;
   bottom: number;
+};
+
+export type NotesBoardHandle = {
+  autoLayout: () => void;
 };
 
 function formatDate(dateIso: string) {
@@ -58,7 +71,8 @@ function hashTilt(value: string) {
   return "rotate-0";
 }
 
-export function NotesBoard({ notes, colors }: NotesBoardProps) {
+export const NotesBoard = forwardRef<NotesBoardHandle, NotesBoardProps>(
+  function NotesBoard({ notes, colors, snapEnabled, canEdit }, ref) {
   const [items, setItems] = useState<Note[]>(notes);
   const [drag, setDrag] = useState<DragState | null>(null);
   const boardRef = useRef<HTMLDivElement | null>(null);
@@ -71,8 +85,11 @@ export function NotesBoard({ notes, colors }: NotesBoardProps) {
   const gapY = 40;
   const snapX = cardWidth + gapX;
   const snapY = cardHeight + gapY;
-  const [snapEnabled, setSnapEnabled] = useState(true);
-
+  const gridColumns = 3;
+  const baseBoardHeight = 560;
+  const boardPadding = 24;
+  const snapActive = snapEnabled ?? true;
+  const allowEdit = canEdit ?? true;
   useEffect(() => {
     setItems(notes);
   }, [notes]);
@@ -121,6 +138,7 @@ export function NotesBoard({ notes, colors }: NotesBoardProps) {
     event: React.PointerEvent<HTMLDivElement>,
     id: string
   ) {
+    if (!allowEdit) return;
     const board = boardRef.current;
     if (!board) return;
     const rect = board.getBoundingClientRect();
@@ -139,10 +157,10 @@ export function NotesBoard({ notes, colors }: NotesBoardProps) {
     const rect = boardRef.current.getBoundingClientRect();
     const nextX = Math.max(0, event.clientX - rect.left - drag.offsetX);
     const nextY = Math.max(0, event.clientY - rect.top - drag.offsetY);
-    const snappedX = snapEnabled
+    const snappedX = snapActive
       ? Math.round(nextX / snapX) * snapX
       : Math.round(nextX);
-    const snappedY = snapEnabled
+    const snappedY = snapActive
       ? Math.round(nextY / snapY) * snapY
       : Math.round(nextY);
 
@@ -161,7 +179,9 @@ export function NotesBoard({ notes, colors }: NotesBoardProps) {
       setDrag(null);
       return;
     }
-    await patchNote(note.id, { posX: note.posX, posY: note.posY });
+    if (allowEdit) {
+      await patchNote(note.id, { posX: note.posX, posY: note.posY });
+    }
     setDrag(null);
   }
 
@@ -223,34 +243,22 @@ export function NotesBoard({ notes, colors }: NotesBoardProps) {
     });
   }
 
+  useImperativeHandle(ref, () => ({ autoLayout: normalizeLayout }), [items]);
+
   return (
     <div
       ref={boardRef}
-      className="relative min-h-[520px] select-none rounded-3xl border border-border bg-[radial-gradient(circle_at_top,_rgba(255,255,255,0.08),_transparent_60%)] p-4"
+      className="relative select-none rounded-3xl border border-border bg-[radial-gradient(circle_at_top,_rgba(255,255,255,0.08),_transparent_60%)] p-6"
+      style={{
+        minHeight: Math.max(
+          baseBoardHeight,
+          (Math.ceil(items.length / gridColumns) || 1) * snapY + boardPadding
+        ),
+      }}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onPointerLeave={handlePointerUp}
     >
-      <div className="pointer-events-none absolute right-4 top-4 flex gap-2">
-        <button
-          type="button"
-          onClick={() => setSnapEnabled((prev) => !prev)}
-          className={`pointer-events-auto rounded-full border px-3 py-1 text-xs ${
-            snapEnabled
-              ? "border-black/40 bg-black/10 text-black"
-              : "border-black/20 bg-white/40 text-black"
-          }`}
-        >
-          Snap {snapEnabled ? "On" : "Off"}
-        </button>
-        <button
-          type="button"
-          onClick={normalizeLayout}
-          className="pointer-events-auto rounded-full border border-black/30 bg-white/40 px-3 py-1 text-xs text-black"
-        >
-          Auto layout
-        </button>
-      </div>
       {items.map((note, index) => {
         const colorClass =
           colorMap.get(note.color) ?? "bg-amber-200 text-amber-900";
@@ -270,7 +278,7 @@ export function NotesBoard({ notes, colors }: NotesBoardProps) {
               className="cursor-grab text-xs uppercase tracking-[0.3em] text-black/50"
               onPointerDown={(event) => handlePointerDown(event, note.id)}
             >
-              Drag
+              {allowEdit ? "Drag" : "View"}
             </div>
             <div className="mt-3 space-y-2">
               <input
@@ -278,16 +286,18 @@ export function NotesBoard({ notes, colors }: NotesBoardProps) {
                 onFocus={() => {
                   snapshotRef.current[note.id] = note;
                 }}
-                onChange={(event) =>
+                onChange={(event) => {
+                  if (!allowEdit) return;
                   setItems((prev) =>
                     prev.map((item) =>
                       item.id === note.id
                         ? { ...item, title: event.target.value }
                         : item
                     )
-                  )
-                }
+                  );
+                }}
                 onBlur={() => {
+                  if (!allowEdit) return;
                   const trimmed = note.title.trim() || "Untitled";
                   setItems((prev) =>
                     prev.map((item) =>
@@ -296,6 +306,7 @@ export function NotesBoard({ notes, colors }: NotesBoardProps) {
                   );
                   patchNote(note.id, { title: trimmed });
                 }}
+                readOnly={!allowEdit}
                 className="w-full bg-transparent text-base font-semibold outline-none placeholder:text-black/60"
               />
               <textarea
@@ -304,16 +315,21 @@ export function NotesBoard({ notes, colors }: NotesBoardProps) {
                 onFocus={() => {
                   snapshotRef.current[note.id] = note;
                 }}
-                onChange={(event) =>
+                onChange={(event) => {
+                  if (!allowEdit) return;
                   setItems((prev) =>
                     prev.map((item) =>
                       item.id === note.id
                         ? { ...item, body: event.target.value }
                         : item
                     )
-                  )
-                }
-                onBlur={() => patchNote(note.id, { body: note.body ?? "" })}
+                  );
+                }}
+                onBlur={() => {
+                  if (!allowEdit) return;
+                  patchNote(note.id, { body: note.body ?? "" });
+                }}
+                readOnly={!allowEdit}
                 className="w-full resize-none bg-transparent text-sm outline-none placeholder:text-black/60"
                 placeholder="Add details"
               />
@@ -325,6 +341,7 @@ export function NotesBoard({ notes, colors }: NotesBoardProps) {
                   snapshotRef.current[note.id] = note;
                 }}
                 onChange={(event) => {
+                  if (!allowEdit) return;
                   const nextColor = event.target.value;
                   setItems((prev) =>
                     prev.map((item) =>
@@ -333,6 +350,7 @@ export function NotesBoard({ notes, colors }: NotesBoardProps) {
                   );
                   patchNote(note.id, { color: nextColor });
                 }}
+                disabled={!allowEdit}
                 className="rounded-full border border-black/10 bg-white/30 px-2 py-1"
               >
                 {colors.map((color) => (
@@ -341,17 +359,19 @@ export function NotesBoard({ notes, colors }: NotesBoardProps) {
                   </option>
                 ))}
               </select>
-              <button
-                type="button"
-                onClick={() => {
-                  if (confirm("Delete this note?")) {
-                    deleteNote(note.id);
-                  }
-                }}
-                className="rounded-full bg-black/20 px-3 py-1 text-xs font-semibold hover:bg-black/30"
-              >
-                Delete
-              </button>
+              {allowEdit && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (confirm("Delete this note?")) {
+                      deleteNote(note.id);
+                    }
+                  }}
+                  className="rounded-full bg-black/20 px-3 py-1 text-xs font-semibold hover:bg-black/30"
+                >
+                  Delete
+                </button>
+              )}
             </div>
             <div className="mt-3 text-[10px] uppercase tracking-[0.25em] text-black/50">
               Updated {formatDate(note.updatedAt)}
@@ -361,4 +381,4 @@ export function NotesBoard({ notes, colors }: NotesBoardProps) {
       })}
     </div>
   );
-}
+});

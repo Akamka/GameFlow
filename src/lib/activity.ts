@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { getSessionUser } from "@/lib/auth";
 
 type LogActivityInput = {
   projectId: string;
@@ -8,15 +9,6 @@ type LogActivityInput = {
   after?: unknown;
 };
 
-async function getDemoActorId() {
-  const actor = await prisma.user.upsert({
-    where: { email: "demo@gameflow.local" },
-    update: {},
-    create: { email: "demo@gameflow.local", name: "Demo User" },
-  });
-  return actor.id;
-}
-
 export async function logActivity({
   projectId,
   action,
@@ -24,7 +16,11 @@ export async function logActivity({
   before,
   after,
 }: LogActivityInput) {
-  const actorId = await getDemoActorId();
+  const actor = await getSessionUser();
+  if (!actor) {
+    return;
+  }
+  const actorId = actor.id;
   await prisma.activityLog.create({
     data: {
       projectId,

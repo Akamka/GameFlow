@@ -4,7 +4,16 @@ import { revalidatePath } from "next/cache";
 import { ProgressMode, TaskPriority, TaskStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { logActivity } from "@/lib/activity";
-import { getCommentsForTask, getTaskById, normalizeParam } from "@/lib/data";
+import { getSessionUser } from "@/lib/auth";
+import { getRoleForProject, hasRole, requireProjectRole } from "@/lib/rbac";
+import {
+  getCommentsForTask,
+  getMilestonesForProject,
+  getSprintsForProject,
+  getTaskById,
+  getUsersForProject,
+  normalizeParam,
+} from "@/lib/data";
 
 function formatDate(date: Date | null) {
   if (!date) return "--";
@@ -17,13 +26,32 @@ export default async function TaskDetailsPage({
   params: Promise<{ taskId: string; projectId: string; teamSlug: string }>;
 }) {
   const { taskId, projectId, teamSlug } = await params;
-  const safeProjectId = normalizeParam(projectId, "demo");
-  const safeTeamSlug = normalizeParam(teamSlug, "demo");
+  const safeProjectId = normalizeParam(projectId, "");
+  const safeTeamSlug = normalizeParam(teamSlug, "");
+  if (!safeProjectId || !safeTeamSlug) {
+    return notFound();
+  }
   const task = await getTaskById(taskId);
   if (!task) {
     return notFound();
   }
   const taskData: NonNullable<typeof task> = task;
+  const sessionUser = await getSessionUser();
+  if (!sessionUser) {
+    return notFound();
+  }
+  const role = await getRoleForProject(sessionUser.id, taskData.projectId);
+  if (!hasRole(role, "VIEWER")) {
+    return (
+      <div className="panel p-6 text-sm text-muted">
+        You do not have access to this task.
+      </div>
+    );
+  }
+  const canEdit = hasRole(role, "MEMBER");
+  const users = await getUsersForProject(safeProjectId);
+  const sprints = await getSprintsForProject(safeProjectId);
+  const milestones = await getMilestonesForProject(safeProjectId);
   const comments = await getCommentsForTask(taskId);
 
   const progressPercent =
@@ -39,6 +67,9 @@ export default async function TaskDetailsPage({
   async function updateTask(formData: FormData) {
     "use server";
 
+    const auth = await requireProjectRole(taskData.projectId, "MEMBER");
+    if (!auth.ok) return;
+
     const status = String(formData.get("status") ?? taskData.status);
     const priority = String(formData.get("priority") ?? taskData.priority);
     const dueDate = String(formData.get("dueDate") ?? "");
@@ -46,6 +77,9 @@ export default async function TaskDetailsPage({
       formData.get("progressMode") ?? taskData.progressMode
     );
     const progressManual = Number(formData.get("progressManual") ?? 0);
+    const assigneeId = String(formData.get("assigneeId") ?? "");
+    const sprintId = String(formData.get("sprintId") ?? "");
+    const milestoneId = String(formData.get("milestoneId") ?? "");
 
     await prisma.task.update({
       where: { id: taskData.id },
@@ -56,6 +90,9 @@ export default async function TaskDetailsPage({
         progressMode: progressMode as ProgressMode,
         progressManual:
           progressMode === ProgressMode.MANUAL ? progressManual : 0,
+        assigneeId: assigneeId || null,
+        sprintId: sprintId || null,
+        milestoneId: milestoneId || null,
       },
     });
     await logActivity({
@@ -68,6 +105,9 @@ export default async function TaskDetailsPage({
         dueDate: dueDate || null,
         progressMode,
         progressManual,
+        assigneeId,
+        sprintId,
+        milestoneId,
       },
     });
 
@@ -80,6 +120,9 @@ export default async function TaskDetailsPage({
 
   async function addSubtask(formData: FormData) {
     "use server";
+
+    const auth = await requireProjectRole(taskData.projectId, "MEMBER");
+    if (!auth.ok) return;
 
     const title = String(formData.get("title") ?? "").trim();
     if (!title) return;
@@ -105,6 +148,9 @@ export default async function TaskDetailsPage({
   async function toggleSubtask(formData: FormData) {
     "use server";
 
+    const auth = await requireProjectRole(taskData.projectId, "MEMBER");
+    if (!auth.ok) return;
+
     const subtaskId = String(formData.get("subtaskId") ?? "");
     const done = formData.get("done") === "true";
 
@@ -129,14 +175,14 @@ export default async function TaskDetailsPage({
   async function addComment(formData: FormData) {
     "use server";
 
+    const auth = await requireProjectRole(taskData.projectId, "MEMBER");
+    if (!auth.ok) return;
+
     const body = String(formData.get("body") ?? "").trim();
     if (!body) return;
 
-    const author = await prisma.user.upsert({
-      where: { email: "demo@gameflow.local" },
-      update: {},
-      create: { email: "demo@gameflow.local", name: "Demo User" },
-    });
+    const author = await getSessionUser();
+    if (!author) return;
 
     await prisma.comment.create({
       data: {
@@ -190,33 +236,44 @@ export default async function TaskDetailsPage({
                     name="done"
                     value={subtask.done ? "false" : "true"}
                   />
-                  <button
-                    type="submit"
-                    className={`rounded-full px-2 py-1 text-xs ${
-                      subtask.done
-                        ? "bg-emerald-100 text-emerald-700"
-                        : "bg-[rgba(245,242,236,0.08)] text-muted"
-                    }`}
-                  >
-                    {subtask.done ? "Done" : "Todo"}
-                  </button>
+                  {canEdit ? (
+                    <button
+                      type="submit"
+                      className={`rounded-full px-2 py-1 text-xs ${
+                        subtask.done
+                          ? "bg-emerald-100 text-emerald-700"
+                          : "bg-[rgba(245,242,236,0.08)] text-muted"
+                      }`}
+                    >
+                      {subtask.done ? "Done" : "Todo"}
+                    </button>
+                  ) : (
+                    <span className="text-xs text-muted">
+                      {subtask.done ? "Done" : "Todo"}
+                    </span>
+                  )}
                 </form>
               ))
             )}
           </div>
-          <form action={addSubtask} className="panel-soft mt-3 flex gap-2 px-3 py-2">
-            <input
-              name="title"
-              className="flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted"
-              placeholder="Add subtask"
-            />
-            <button
-              type="submit"
-              className="rounded-full bg-accent px-3 py-1 text-xs font-semibold text-black hover:bg-accent-2"
+          {canEdit && (
+            <form
+              action={addSubtask}
+              className="panel-soft mt-3 flex gap-2 px-3 py-2"
             >
-              Add
-            </button>
-          </form>
+              <input
+                name="title"
+                className="flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted"
+                placeholder="Add subtask"
+              />
+              <button
+                type="submit"
+                className="rounded-full bg-accent px-3 py-1 text-xs font-semibold text-black hover:bg-accent-2"
+              >
+                Add
+              </button>
+            </form>
+          )}
         </div>
         <div className="space-y-2">
           <h2 className="text-sm font-semibold">Comments</h2>
@@ -236,22 +293,27 @@ export default async function TaskDetailsPage({
               ))
             )}
           </div>
-          <form action={addComment} className="panel-soft mt-3 space-y-2 px-3 py-2">
-            <textarea
-              name="body"
-              rows={3}
-              className="w-full resize-none bg-transparent text-sm text-foreground outline-none placeholder:text-muted"
-              placeholder="Write a comment"
-            />
-            <div className="flex justify-end">
-              <button
-                type="submit"
-                className="rounded-full bg-accent px-3 py-1 text-xs font-semibold text-black hover:bg-accent-2"
-              >
-                Comment
-              </button>
-            </div>
-          </form>
+          {canEdit && (
+            <form
+              action={addComment}
+              className="panel-soft mt-3 space-y-2 px-3 py-2"
+            >
+              <textarea
+                name="body"
+                rows={3}
+                className="w-full resize-none bg-transparent text-sm text-foreground outline-none placeholder:text-muted"
+                placeholder="Write a comment"
+              />
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  className="rounded-full bg-accent px-3 py-1 text-xs font-semibold text-black hover:bg-accent-2"
+                >
+                  Comment
+                </button>
+              </div>
+            </form>
+          )}
         </div>
       </section>
 
@@ -272,11 +334,66 @@ export default async function TaskDetailsPage({
           <h2 className="accent-title text-sm font-semibold">Update task</h2>
           <div className="space-y-2">
             <label className="text-xs uppercase tracking-wide text-muted">
+              Assignee
+            </label>
+            <select
+              name="assigneeId"
+              defaultValue={taskData.assignee?.id ?? ""}
+              disabled={!canEdit}
+              className="w-full rounded-xl border border-border bg-[rgba(245,242,236,0.06)] px-3 py-2 text-sm text-foreground outline-none focus:border-accent-2"
+            >
+              <option value="">Unassigned</option>
+              {users.map((user) => (
+                <option key={user.id} value={user.id}>
+                  {user.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="space-y-2">
+            <label className="text-xs uppercase tracking-wide text-muted">
+              Sprint
+            </label>
+            <select
+              name="sprintId"
+              defaultValue={taskData.sprintId ?? ""}
+              disabled={!canEdit}
+              className="select-dark w-full rounded-xl border border-border px-3 py-2 text-sm text-foreground outline-none focus:border-accent-2"
+            >
+              <option value="">No sprint</option>
+              {sprints.map((sprint) => (
+                <option key={sprint.id} value={sprint.id}>
+                  {sprint.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="space-y-2">
+            <label className="text-xs uppercase tracking-wide text-muted">
+              Milestone
+            </label>
+            <select
+              name="milestoneId"
+              defaultValue={taskData.milestoneId ?? ""}
+              disabled={!canEdit}
+              className="select-dark w-full rounded-xl border border-border px-3 py-2 text-sm text-foreground outline-none focus:border-accent-2"
+            >
+              <option value="">No milestone</option>
+              {milestones.map((milestone) => (
+                <option key={milestone.id} value={milestone.id}>
+                  {milestone.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="space-y-2">
+            <label className="text-xs uppercase tracking-wide text-muted">
               Status
             </label>
             <select
               name="status"
               defaultValue={taskData.status}
+              disabled={!canEdit}
               className="w-full rounded-xl border border-border bg-[rgba(245,242,236,0.06)] px-3 py-2 text-sm text-foreground outline-none focus:border-accent-2"
             >
               {Object.values(TaskStatus).map((status) => (
@@ -293,6 +410,7 @@ export default async function TaskDetailsPage({
             <select
               name="priority"
               defaultValue={taskData.priority}
+              disabled={!canEdit}
               className="w-full rounded-xl border border-border bg-[rgba(245,242,236,0.06)] px-3 py-2 text-sm text-foreground outline-none focus:border-accent-2"
             >
               {Object.values(TaskPriority).map((priority) => (
@@ -310,6 +428,7 @@ export default async function TaskDetailsPage({
               type="date"
               name="dueDate"
               defaultValue={taskData.dueDate?.toISOString().slice(0, 10) ?? ""}
+              disabled={!canEdit}
               className="w-full rounded-xl border border-border bg-[rgba(245,242,236,0.06)] px-3 py-2 text-sm text-foreground outline-none focus:border-accent-2"
             />
           </div>
@@ -320,6 +439,7 @@ export default async function TaskDetailsPage({
             <select
               name="progressMode"
               defaultValue={taskData.progressMode}
+              disabled={!canEdit}
               className="w-full rounded-xl border border-border bg-[rgba(245,242,236,0.06)] px-3 py-2 text-sm text-foreground outline-none focus:border-accent-2"
             >
               {Object.values(ProgressMode).map((mode) => (
@@ -339,15 +459,18 @@ export default async function TaskDetailsPage({
               max={100}
               name="progressManual"
               defaultValue={taskData.progressManual}
+              disabled={!canEdit}
               className="w-full rounded-xl border border-border bg-[rgba(245,242,236,0.06)] px-3 py-2 text-sm text-foreground outline-none focus:border-accent-2"
             />
           </div>
-          <button
-            type="submit"
-            className="inline-flex items-center justify-center rounded-full bg-accent px-4 py-2 text-sm font-semibold text-black hover:bg-accent-2"
-          >
-            Save changes
-          </button>
+          {canEdit && (
+            <button
+              type="submit"
+              className="inline-flex items-center justify-center rounded-full bg-accent px-4 py-2 text-sm font-semibold text-black hover:bg-accent-2"
+            >
+              Save changes
+            </button>
+          )}
         </form>
         <div className="panel p-4">
           <h2 className="accent-title text-sm font-semibold">Progress</h2>

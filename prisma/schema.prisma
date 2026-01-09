@@ -65,10 +65,12 @@ model User {
   email     String   @unique
   name      String
   avatarUrl String?
+  passwordHash String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   memberships      TeamMember[]
+  sessions         AuthSession[]
   ownedEpics       Epic[]        @relation("EpicOwner")
   reportedTasks    Task[]        @relation("TaskReporter")
   assignedTasks    Task[]        @relation("TaskAssignee")
@@ -76,6 +78,7 @@ model User {
   comments         Comment[]
   notifications    Notification[]
   activityLogs     ActivityLog[] @relation("ActivityActor")
+  sentInvites      Invite[]      @relation("InviteSender")
 }
 
 model Team {
@@ -87,6 +90,7 @@ model Team {
 
   members  TeamMember[]
   projects Project[]
+  invites  Invite[]
 }
 
 model TeamMember {
@@ -101,6 +105,37 @@ model TeamMember {
   user User @relation(fields: [userId], references: [id])
 
   @@unique([teamId, userId])
+}
+
+model AuthSession {
+  id        String   @id @default(cuid())
+  userId    String
+  token     String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Invite {
+  id          String   @id @default(cuid())
+  teamId      String
+  email       String
+  role        TeamRole @default(MEMBER)
+  token       String   @unique
+  invitedById String
+  acceptedAt  DateTime?
+  expiresAt   DateTime?
+  createdAt   DateTime @default(now())
+
+  team      Team @relation(fields: [teamId], references: [id])
+  invitedBy User @relation("InviteSender", fields: [invitedById], references: [id])
+
+  @@index([teamId])
+  @@index([email])
 }
 
 model Project {

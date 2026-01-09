@@ -1,10 +1,11 @@
 import { redirect } from "next/navigation";
 
-export default function ProjectRootPage({
+export default async function ProjectRootPage({
   params,
 }: {
-  params: { teamSlug: string; projectId: string };
+  params: Promise<{ teamSlug: string; projectId: string }>;
 }) {
-  redirect(`/team/${params.teamSlug}/project/${params.projectId}/dashboard`);
+  const { teamSlug, projectId } = await params;
+  redirect(`/team/${teamSlug}/project/${projectId}/dashboard`);
 }
 

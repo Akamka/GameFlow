@@ -1,9 +1,17 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { TaskPriority, TaskStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { logActivity } from "@/lib/activity";
-import { getAssigneesForProject, getTasksForProject, normalizeParam } from "@/lib/data";
+import { getSessionUser } from "@/lib/auth";
+import {
+  getTasksForProject,
+  getUsersForProject,
+  normalizeParam,
+  resolveProjectId,
+} from "@/lib/data";
+import { getRoleForProject, hasRole, requireProjectRole } from "@/lib/rbac";
 import { TaskFilters } from "@/components/filters/TaskFilters";
 
 const columns = [
@@ -31,10 +39,31 @@ export default async function ListPage({
 }) {
   const { projectId, teamSlug } = await params;
   const filters = await searchParams;
-  const safeProjectId = normalizeParam(projectId, "demo");
-  const safeTeamSlug = normalizeParam(teamSlug, "demo");
+  const safeProjectId = normalizeParam(projectId, "");
+  const safeTeamSlug = normalizeParam(teamSlug, "");
+  const sessionUser = await getSessionUser();
+  if (!sessionUser) {
+    redirect("/login");
+  }
+  if (!safeProjectId || !safeTeamSlug) {
+    redirect("/select");
+  }
+  const resolvedProjectId = await resolveProjectId(safeProjectId);
+  if (!resolvedProjectId) {
+    return null;
+  }
+  const role = await getRoleForProject(sessionUser.id, resolvedProjectId);
+  if (!role) {
+    return (
+      <div className="panel p-6 text-sm text-muted">
+        You do not have access to this project.
+      </div>
+    );
+  }
+  const canEdit = hasRole(role, "MEMBER");
   const tasks = await getTasksForProject(safeProjectId);
-  const assignees = await getAssigneesForProject(safeProjectId);
+  const users = await getUsersForProject(safeProjectId);
+  const currentUser = sessionUser;
   const statusFilter = Array.isArray(filters.status)
     ? filters.status[0]
     : filters.status;
@@ -66,7 +95,7 @@ export default async function ListPage({
     if (
       assigneeFilter &&
       assigneeFilter !== "ALL" &&
-      task.assignee?.name !== assigneeFilter
+      task.assigneeId !== assigneeFilter
     ) {
       return false;
     }
@@ -92,12 +121,16 @@ export default async function ListPage({
   async function updateTaskInline(formData: FormData) {
     "use server";
 
+    const auth = await requireProjectRole(resolvedProjectId, "MEMBER");
+    if (!auth.ok) return;
+
     const taskId = String(formData.get("taskId") ?? "");
     if (!taskId) return;
 
     const status = String(formData.get("status") ?? "");
     const priority = String(formData.get("priority") ?? "");
     const dueDate = String(formData.get("dueDate") ?? "");
+    const assigneeId = String(formData.get("assigneeId") ?? "");
 
     const taskBefore = await prisma.task.findUnique({ where: { id: taskId } });
     if (!taskBefore) return;
@@ -108,18 +141,20 @@ export default async function ListPage({
         status: status ? (status as TaskStatus) : undefined,
         priority: priority ? (priority as TaskPriority) : undefined,
         dueDate: dueDate ? new Date(dueDate) : null,
+        assigneeId: assigneeId || null,
       },
     });
     await logActivity({
       projectId: taskBefore.projectId,
       action: "task.updated",
       entityId: taskId,
-      after: { status, priority, dueDate: dueDate || null },
+      after: { status, priority, dueDate: dueDate || null, assigneeId },
     });
 
     revalidatePath(`/team/${safeTeamSlug}/project/${safeProjectId}/list`);
     revalidatePath(`/team/${safeTeamSlug}/project/${safeProjectId}/board`);
     revalidatePath(`/team/${safeTeamSlug}/project/${safeProjectId}/dashboard`);
+    redirect(`/team/${safeTeamSlug}/project/${safeProjectId}/list`);
   }
 
   return (
@@ -156,12 +191,10 @@ export default async function ListPage({
         >
           P0 focus
         </Link>
-        {assignees.length > 0 ? (
+        {currentUser ? (
           <Link
             className="chip hover:border-accent-3"
-            href={`/team/${safeTeamSlug}/project/${safeProjectId}/list?assignee=${encodeURIComponent(
-              assignees[0]
-            )}`}
+            href={`/team/${safeTeamSlug}/project/${safeProjectId}/list?assignee=${currentUser.id}`}
           >
             My tasks
           </Link>
@@ -179,7 +212,7 @@ export default async function ListPage({
         showPriority
         showAssignee
         showDue
-        assignees={assignees}
+        assignees={users.map((user) => ({ value: user.id, label: user.name }))}
       />
       {visibleTasks.length === 0 ? (
         <div className="panel p-8 text-center">
@@ -230,14 +263,28 @@ export default async function ListPage({
                     {task.epic?.name ?? "--"}
                   </td>
                   <td className="px-4 py-3">
-                    {task.assignee?.name ?? "Unassigned"}
+                    <select
+                      name="assigneeId"
+                      form={`task-${task.id}`}
+                      defaultValue={task.assignee?.id ?? ""}
+                      disabled={!canEdit}
+                      className="select-dark rounded-lg border border-border px-2 py-1 text-xs text-foreground outline-none focus:border-accent-2"
+                    >
+                      <option value="">Unassigned</option>
+                      {users.map((user) => (
+                        <option key={user.id} value={user.id}>
+                          {user.name}
+                        </option>
+                      ))}
+                    </select>
                   </td>
                   <td className="px-4 py-3">
                     <select
                       name="status"
                       form={`task-${task.id}`}
                       defaultValue={task.status}
-                      className="rounded-lg border border-border bg-[rgba(245,242,236,0.06)] px-2 py-1 text-xs text-foreground outline-none focus:border-accent-2"
+                      disabled={!canEdit}
+                      className="select-dark rounded-lg border border-border px-2 py-1 text-xs text-foreground outline-none focus:border-accent-2"
                     >
                       {Object.values(TaskStatus).map((status) => (
                         <option key={status} value={status}>
@@ -251,7 +298,8 @@ export default async function ListPage({
                       name="priority"
                       form={`task-${task.id}`}
                       defaultValue={task.priority}
-                      className="rounded-lg border border-border bg-[rgba(245,242,236,0.06)] px-2 py-1 text-xs text-foreground outline-none focus:border-accent-2"
+                      disabled={!canEdit}
+                      className="select-dark rounded-lg border border-border px-2 py-1 text-xs text-foreground outline-none focus:border-accent-2"
                     >
                       {Object.values(TaskPriority).map((priority) => (
                         <option key={priority} value={priority}>
@@ -266,6 +314,7 @@ export default async function ListPage({
                       name="dueDate"
                       form={`task-${task.id}`}
                       defaultValue={task.dueDate?.toISOString().slice(0, 10) ?? ""}
+                      disabled={!canEdit}
                       className="rounded-lg border border-border bg-[rgba(245,242,236,0.06)] px-2 py-1 text-xs text-foreground outline-none focus:border-accent-2"
                     />
                   </td>
@@ -282,12 +331,14 @@ export default async function ListPage({
                     >
                       <input type="hidden" name="taskId" value={task.id} />
                       <span>{formatDate(task.updatedAt)}</span>
-                      <button
-                        type="submit"
-                        className="rounded-full bg-accent px-3 py-1 text-xs font-semibold text-black hover:bg-accent-2"
-                      >
-                        Save
-                      </button>
+                      {canEdit && (
+                        <button
+                          type="submit"
+                          className="rounded-full bg-accent px-3 py-1 text-xs font-semibold text-black hover:bg-accent-2"
+                        >
+                          Save
+                        </button>
+                      )}
                     </form>
                   </td>
                 </tr>

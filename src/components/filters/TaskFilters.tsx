@@ -5,6 +5,11 @@ type Option = {
 
 import Link from "next/link";
 
+type AssigneeOption = {
+  label: string;
+  value: string;
+};
+
 type TaskFiltersProps = {
   actionUrl: string;
   query?: string;
@@ -17,7 +22,7 @@ type TaskFiltersProps = {
   showPriority?: boolean;
   showAssignee?: boolean;
   showDue?: boolean;
-  assignees?: string[];
+  assignees?: AssigneeOption[];
 };
 
 const statuses: Option[] = [
@@ -79,7 +84,7 @@ export function TaskFilters({
         <select
           name="status"
           defaultValue={status ?? "ALL"}
-          className="rounded-xl border border-border bg-[rgba(245,242,236,0.06)] px-3 py-2 text-xs text-foreground outline-none focus:border-accent-2"
+          className="select-dark rounded-xl border border-border px-3 py-2 text-xs text-foreground outline-none focus:border-accent-2"
         >
           {statuses.map((option) => (
             <option key={option.value} value={option.value}>
@@ -92,7 +97,7 @@ export function TaskFilters({
         <select
           name="priority"
           defaultValue={priority ?? "ALL"}
-          className="rounded-xl border border-border bg-[rgba(245,242,236,0.06)] px-3 py-2 text-xs text-foreground outline-none focus:border-accent-2"
+          className="select-dark rounded-xl border border-border px-3 py-2 text-xs text-foreground outline-none focus:border-accent-2"
         >
           {priorities.map((option) => (
             <option key={option.value} value={option.value}>
@@ -105,12 +110,12 @@ export function TaskFilters({
         <select
           name="assignee"
           defaultValue={assignee ?? "ALL"}
-          className="rounded-xl border border-border bg-[rgba(245,242,236,0.06)] px-3 py-2 text-xs text-foreground outline-none focus:border-accent-2"
+          className="select-dark rounded-xl border border-border px-3 py-2 text-xs text-foreground outline-none focus:border-accent-2"
         >
           <option value="ALL">All assignees</option>
-          {assignees.map((name) => (
-            <option key={name} value={name}>
-              {name}
+          {assignees.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
             </option>
           ))}
         </select>
@@ -119,7 +124,7 @@ export function TaskFilters({
         <select
           name="due"
           defaultValue={due ?? "ALL"}
-          className="rounded-xl border border-border bg-[rgba(245,242,236,0.06)] px-3 py-2 text-xs text-foreground outline-none focus:border-accent-2"
+          className="select-dark rounded-xl border border-border px-3 py-2 text-xs text-foreground outline-none focus:border-accent-2"
         >
           {dueRanges.map((option) => (
             <option key={option.value} value={option.value}>

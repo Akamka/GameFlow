@@ -1,46 +1,122 @@
-import Link from "next/link";
+import { redirect } from "next/navigation";
+import { prisma } from "@/lib/prisma";
+import { getSessionUser } from "@/lib/auth";
+import { slugify } from "@/lib/slug";
 
-export default function OnboardingPage() {
+type OnboardingPageProps = {
+  searchParams?: { error?: string };
+};
+
+export default async function OnboardingPage({
+  searchParams,
+}: OnboardingPageProps) {
+  const user = await getSessionUser();
+  if (!user) {
+    redirect("/login");
+  }
+
+  async function createWorkspace(formData: FormData) {
+    "use server";
+    const teamName = String(formData.get("teamName") ?? "").trim();
+    const projectName = String(formData.get("projectName") ?? "").trim();
+    const projectDescription = String(
+      formData.get("projectDescription") ?? ""
+    ).trim();
+
+    if (!teamName || !projectName) {
+      redirect("/onboarding?error=missing");
+    }
+
+    const baseSlug = slugify(teamName) || "team";
+    let slug = baseSlug;
+    let counter = 1;
+    while (await prisma.team.findUnique({ where: { slug } })) {
+      counter += 1;
+      slug = `${baseSlug}-${counter}`;
+    }
+
+    const team = await prisma.team.create({
+      data: {
+        name: teamName,
+        slug,
+      },
+    });
+
+    await prisma.teamMember.create({
+      data: {
+        teamId: team.id,
+        userId: user.id,
+        role: "OWNER",
+      },
+    });
+
+    const project = await prisma.project.create({
+      data: {
+        teamId: team.id,
+        name: projectName,
+        description: projectDescription || null,
+        status: "ACTIVE",
+        defaultSprintLength: 14,
+      },
+    });
+
+    redirect(`/team/${team.slug}/project/${project.id}/dashboard`);
+  }
+
   return (
     <div className="space-y-6">
       <div>
         <h2 className="text-2xl font-semibold">Set up your workspace</h2>
         <p className="text-sm text-muted">
-          Three steps: Team, Project, Invitations. This is a UI placeholder.
+          Create your first team and project.
         </p>
       </div>
-      <div className="space-y-3">
-        <div className="h-2 w-full overflow-hidden rounded-full bg-[rgba(245,242,236,0.12)]">
-          <div className="h-2 w-1/3 rounded-full bg-accent-2" />
+      <form action={createWorkspace} className="space-y-4">
+        <div className="space-y-2">
+          <label className="text-xs uppercase tracking-wide text-muted">
+            Team name
+          </label>
+          <input
+            className="w-full rounded-xl border border-border bg-[rgba(245,242,236,0.06)] px-4 py-2 text-sm text-foreground outline-none placeholder:text-muted focus:border-accent-2"
+            placeholder="Studio name"
+            name="teamName"
+            required
+          />
         </div>
-        <div className="grid gap-3 text-sm">
-          <div className="panel-soft p-4">
-            <div className="text-xs uppercase tracking-wide text-muted">
-              Step 1
-            </div>
-            <div>Create team</div>
-          </div>
-          <div className="panel-soft p-4">
-            <div className="text-xs uppercase tracking-wide text-muted">
-              Step 2
-            </div>
-            <div>Set up project</div>
-          </div>
-          <div className="panel-soft p-4">
-            <div className="text-xs uppercase tracking-wide text-muted">
-              Step 3
-            </div>
-            <div>Invite teammates</div>
-          </div>
+        <div className="space-y-2">
+          <label className="text-xs uppercase tracking-wide text-muted">
+            Project name
+          </label>
+          <input
+            className="w-full rounded-xl border border-border bg-[rgba(245,242,236,0.06)] px-4 py-2 text-sm text-foreground outline-none placeholder:text-muted focus:border-accent-2"
+            placeholder="Game title"
+            name="projectName"
+            required
+          />
         </div>
-      </div>
-      <Link
-        className="inline-flex w-full items-center justify-center rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-black hover:bg-accent-2"
-        href="/team/demo/project/demo/dashboard"
-      >
-        Enter the app
-      </Link>
+        <div className="space-y-2">
+          <label className="text-xs uppercase tracking-wide text-muted">
+            Project description
+          </label>
+          <textarea
+            className="w-full rounded-xl border border-border bg-[rgba(245,242,236,0.06)] px-4 py-2 text-sm text-foreground outline-none placeholder:text-muted focus:border-accent-2"
+            placeholder="What are you shipping?"
+            name="projectDescription"
+            rows={3}
+          />
+        </div>
+        {searchParams?.error && (
+          <div className="text-xs text-rose-200">
+            {searchParams.error === "missing" && "Fill in the required fields."}
+          </div>
+        )}
+        <button
+          type="submit"
+          className="inline-flex w-full items-center justify-center rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-black hover:bg-accent-2"
+        >
+          Create workspace
+        </button>
+      </form>
     </div>
   );
 }
-

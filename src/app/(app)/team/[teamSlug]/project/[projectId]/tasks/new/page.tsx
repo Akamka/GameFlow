@@ -2,7 +2,15 @@ import { redirect } from "next/navigation";
 import { TaskPriority, TaskStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { logActivity } from "@/lib/activity";
-import { normalizeParam, resolveProjectId } from "@/lib/data";
+import { getSessionUser } from "@/lib/auth";
+import {
+  getMilestonesForProject,
+  getSprintsForProject,
+  getUsersForProject,
+  normalizeParam,
+  resolveProjectId,
+} from "@/lib/data";
+import { getRoleForProject, hasRole, requireProjectRole } from "@/lib/rbac";
 
 const priorities = [
   { label: "P0", value: TaskPriority.P0 },
@@ -26,11 +34,30 @@ export default async function NewTaskPage({
   params: Promise<{ projectId: string; teamSlug: string }>;
 }) {
   const { projectId, teamSlug } = await params;
-  const safeProjectId = normalizeParam(projectId, "demo");
-  const safeTeamSlug = normalizeParam(teamSlug, "demo");
+  const safeProjectId = normalizeParam(projectId, "");
+  const safeTeamSlug = normalizeParam(teamSlug, "");
+  const sessionUser = await getSessionUser();
+  if (!sessionUser) {
+    redirect("/login");
+  }
+  if (!safeProjectId || !safeTeamSlug) {
+    redirect("/select");
+  }
+  const resolvedProjectId = await resolveProjectId(safeProjectId);
+  if (!resolvedProjectId) {
+    return null;
+  }
+  const role = await getRoleForProject(sessionUser.id, resolvedProjectId);
+  const canEdit = hasRole(role, "MEMBER");
+  const users = await getUsersForProject(safeProjectId);
+  const sprints = await getSprintsForProject(safeProjectId);
+  const milestones = await getMilestonesForProject(safeProjectId);
 
   async function createTask(formData: FormData) {
     "use server";
+
+    const auth = await requireProjectRole(resolvedProjectId, "MEMBER");
+    if (!auth.ok) return;
 
     const title = String(formData.get("title") ?? "").trim();
     if (!title) return;
@@ -39,25 +66,30 @@ export default async function NewTaskPage({
     const priority = String(formData.get("priority") ?? TaskPriority.P2);
     const status = String(formData.get("status") ?? TaskStatus.BACKLOG);
     const due = String(formData.get("dueDate") ?? "");
-    const resolvedProjectId = await resolveProjectId(safeProjectId);
-
-    if (!resolvedProjectId) return;
+    const assigneeId = String(formData.get("assigneeId") ?? "");
+    const sprintId = String(formData.get("sprintId") ?? "");
+    const milestoneId = String(formData.get("milestoneId") ?? "");
+    const resolved = await resolveProjectId(safeProjectId);
+    if (!resolved) return;
 
     const created = await prisma.task.create({
       data: {
-        projectId: resolvedProjectId,
+        projectId: resolved,
         title,
         description: description || null,
         priority: priority as TaskPriority,
         status: status as TaskStatus,
         dueDate: due ? new Date(due) : null,
+        assigneeId: assigneeId || null,
+        sprintId: sprintId || null,
+        milestoneId: milestoneId || null,
       },
     });
     await logActivity({
-      projectId: resolvedProjectId,
+      projectId: resolved,
       action: "task.created",
       entityId: created.id,
-      after: { title, priority, status, dueDate: due || null },
+      after: { title, priority, status, dueDate: due || null, assigneeId },
     });
 
     redirect(`/team/${safeTeamSlug}/project/${safeProjectId}/list`);
@@ -77,7 +109,12 @@ export default async function NewTaskPage({
             This form uses a server action and writes directly to Postgres.
           </p>
         </div>
-        <form action={createTask} className="mt-6 space-y-5 text-sm">
+        {!canEdit ? (
+          <div className="panel-soft mt-6 px-4 py-3 text-sm text-muted">
+            View only role. You cannot create tasks in this project.
+          </div>
+        ) : (
+          <form action={createTask} className="mt-6 space-y-5 text-sm">
           <div className="space-y-2">
             <label className="text-xs uppercase tracking-wide text-muted">
               Title
@@ -99,7 +136,41 @@ export default async function NewTaskPage({
               placeholder="Context, links, or acceptance criteria"
             />
           </div>
-          <div className="grid gap-4 md:grid-cols-3">
+          <div className="grid gap-4 md:grid-cols-4">
+            <div className="space-y-2">
+              <label className="text-xs uppercase tracking-wide text-muted">
+                Assignee
+              </label>
+              <select
+                name="assigneeId"
+                className="w-full rounded-xl border border-border bg-[rgba(245,242,236,0.08)] px-4 py-2 text-sm text-foreground outline-none focus:border-accent-2"
+                defaultValue=""
+              >
+                <option value="">Unassigned</option>
+                {users.map((user) => (
+                  <option key={user.id} value={user.id}>
+                    {user.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-2">
+              <label className="text-xs uppercase tracking-wide text-muted">
+                Sprint
+              </label>
+              <select
+                name="sprintId"
+                className="select-dark w-full rounded-xl border border-border px-4 py-2 text-sm text-foreground outline-none focus:border-accent-2"
+                defaultValue=""
+              >
+                <option value="">No sprint</option>
+                {sprints.map((sprint) => (
+                  <option key={sprint.id} value={sprint.id}>
+                    {sprint.name}
+                  </option>
+                ))}
+              </select>
+            </div>
             <div className="space-y-2">
               <label className="text-xs uppercase tracking-wide text-muted">
                 Priority
@@ -112,6 +183,23 @@ export default async function NewTaskPage({
                 {priorities.map((priority) => (
                   <option key={priority.value} value={priority.value}>
                     {priority.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-2">
+              <label className="text-xs uppercase tracking-wide text-muted">
+                Milestone
+              </label>
+              <select
+                name="milestoneId"
+                className="select-dark w-full rounded-xl border border-border px-4 py-2 text-sm text-foreground outline-none focus:border-accent-2"
+                defaultValue=""
+              >
+                <option value="">No milestone</option>
+                {milestones.map((milestone) => (
+                  <option key={milestone.id} value={milestone.id}>
+                    {milestone.name}
                   </option>
                 ))}
               </select>
@@ -150,6 +238,7 @@ export default async function NewTaskPage({
             Create task
           </button>
         </form>
+        )}
       </div>
     </div>
   );

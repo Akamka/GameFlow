@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { getTasksForProject, normalizeParam } from "@/lib/data";
+import { redirect } from "next/navigation";
+import { getTasksForProject, getUsersForProject, normalizeParam } from "@/lib/data";
 import { TaskFilters } from "@/components/filters/TaskFilters";
 
 function dayDiff(from: Date, to: Date) {
@@ -15,9 +16,13 @@ export default async function TimelinePage({
 }) {
   const { projectId, teamSlug } = await params;
   const filters = await searchParams;
-  const safeProjectId = normalizeParam(projectId, "demo");
-  const safeTeamSlug = normalizeParam(teamSlug, "demo");
+  const safeProjectId = normalizeParam(projectId, "");
+  const safeTeamSlug = normalizeParam(teamSlug, "");
+  if (!safeProjectId || !safeTeamSlug) {
+    redirect("/select");
+  }
   const tasks = await getTasksForProject(safeProjectId);
+  const users = await getUsersForProject(safeProjectId);
   const today = new Date();
   const assigneeFilter = Array.isArray(filters.assignee)
     ? filters.assignee[0]
@@ -28,9 +33,6 @@ export default async function TimelinePage({
   const statusFilter = Array.isArray(filters.status)
     ? filters.status[0]
     : filters.status;
-  const assignees = Array.from(
-    new Set(tasks.map((task) => task.assignee?.name).filter(Boolean))
-  ) as string[];
   const withDates = tasks
     .filter((task) => {
       if (!task.dueDate) return false;
@@ -44,7 +46,7 @@ export default async function TimelinePage({
       if (
         assigneeFilter &&
         assigneeFilter !== "ALL" &&
-        task.assignee?.name !== assigneeFilter
+        task.assigneeId !== assigneeFilter
       ) {
         return false;
       }
@@ -75,10 +77,6 @@ export default async function TimelinePage({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="accent-title text-xl font-semibold">Timeline</h1>
-        <div className="flex gap-2 text-xs">
-          <span className="chip">Filter: Sprint 5</span>
-          <span className="chip">Assignee: All</span>
-        </div>
       </div>
       <TaskFilters
         actionUrl={`/team/${safeTeamSlug}/project/${safeProjectId}/timeline`}
@@ -88,7 +86,7 @@ export default async function TimelinePage({
         showStatus
         showPriority
         showAssignee
-        assignees={assignees}
+        assignees={users.map((user) => ({ value: user.id, label: user.name }))}
       />
       <div className="panel space-y-3 p-4">
         {withDates.length === 0 ? (

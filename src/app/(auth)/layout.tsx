@@ -14,11 +14,10 @@ export default function AuthLayout({
             Keep production moving with clean, shared views.
           </h1>
           <p className="text-sm text-muted">
-            Auth is stubbed for now. Use these screens to design onboarding and
-            move through the app shell.
+            Sign in, create a team, and invite collaborators in one flow.
           </p>
           <div className="panel-soft p-4 text-xs ink-soft">
-            Next up: wire real auth and team setup.
+            GameFlow sessions keep your workspace synced across devices.
           </div>
         </div>
         <div className="panel p-8">{children}</div>

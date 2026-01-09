@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useParams, usePathname } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
 
 type AppShellProps = {
   children: React.ReactNode;
@@ -23,6 +24,13 @@ export function AppShell({ children }: AppShellProps) {
     projectId?: string;
   }>();
   const pathname = usePathname();
+  const [role, setRole] = useState<string | null>(null);
+  const [teamName, setTeamName] = useState<string | null>(null);
+  const [projectName, setProjectName] = useState<string | null>(null);
+  const handleLogout = async () => {
+    await fetch("/api/auth/logout", { method: "POST" });
+    window.location.href = "/login";
+  };
 
   const normalize = (value: string | undefined, fallback: string) => {
     if (!value || value === "undefined" || value === "null") {
@@ -31,9 +39,80 @@ export function AppShell({ children }: AppShellProps) {
     return value;
   };
 
-  const teamSlug = normalize(params.teamSlug, "demo");
-  const projectId = normalize(params.projectId, "demo");
-  const basePath = `/team/${teamSlug}/project/${projectId}`;
+  const teamSlug = normalize(params.teamSlug, "");
+  const projectId = normalize(params.projectId, "");
+  const basePath = teamSlug && projectId
+    ? `/team/${teamSlug}/project/${projectId}`
+    : "";
+  const canEdit = role ? role !== "VIEWER" : false;
+  const navItemsVisible = useMemo(() => {
+    if (role === "VIEWER" || role === null) {
+      return navItems.filter((item) => item.slug !== "settings");
+    }
+    return navItems;
+  }, [role]);
+
+  useEffect(() => {
+    if (!projectId) {
+      setRole(null);
+      setTeamName(null);
+      setProjectName(null);
+      return;
+    }
+    let active = true;
+    const loadRole = async () => {
+      try {
+        const response = await fetch(`/api/projects/${projectId}/role`);
+        if (!response.ok) {
+          if (active) setRole(null);
+          return;
+        }
+        const data = await response.json();
+        if (active) setRole(data?.role ?? null);
+      } catch {
+        if (active) setRole(null);
+      }
+    };
+    loadRole();
+    return () => {
+      active = false;
+    };
+  }, [projectId]);
+
+  useEffect(() => {
+    if (!projectId) {
+      setTeamName(null);
+      setProjectName(null);
+      return;
+    }
+    let active = true;
+    const loadMeta = async () => {
+      try {
+        const response = await fetch(`/api/projects/${projectId}/meta`);
+        if (!response.ok) {
+          if (active) {
+            setTeamName(null);
+            setProjectName(null);
+          }
+          return;
+        }
+        const data = await response.json();
+        if (active) {
+          setTeamName(data?.data?.teamName ?? null);
+          setProjectName(data?.data?.projectName ?? null);
+        }
+      } catch {
+        if (active) {
+          setTeamName(null);
+          setProjectName(null);
+        }
+      }
+    };
+    loadMeta();
+    return () => {
+      active = false;
+    };
+  }, [projectId]);
 
   return (
     <div className="min-h-screen text-foreground">
@@ -43,12 +122,26 @@ export function AppShell({ children }: AppShellProps) {
             <div className="mono text-xs uppercase tracking-[0.4em] text-muted">
               Workspace
             </div>
-            <div className="accent-title text-lg font-semibold">Studio Quest</div>
-            <div className="text-xs text-muted">{teamSlug}</div>
+            <div className="accent-title text-lg font-semibold">
+              {teamName ?? teamSlug ?? "Workspace"}
+            </div>
+            <div className="text-xs text-muted">
+              {teamSlug ? `/${teamSlug}` : "Select a project"}
+            </div>
           </div>
           <nav className="flex flex-1 flex-col gap-2 text-sm">
-            {navItems.map((item) => {
+            {navItemsVisible.map((item) => {
               const isActive = pathname?.includes(`/${item.slug}`);
+              if (!basePath) {
+                return (
+                  <div
+                    key={item.slug}
+                    className="rounded-2xl px-3 py-2 text-muted"
+                  >
+                    {item.label}
+                  </div>
+                );
+              }
               return (
                 <Link
                   key={item.slug}
@@ -65,7 +158,7 @@ export function AppShell({ children }: AppShellProps) {
             })}
           </nav>
           <div className="panel-soft p-4 text-xs ink-soft">
-            Demo mode: auth stubbed, data static.
+            Access controlled by team roles.
           </div>
         </aside>
 
@@ -75,7 +168,9 @@ export function AppShell({ children }: AppShellProps) {
               <div className="mono text-xs uppercase tracking-[0.4em] text-muted">
                 Project
               </div>
-              <div className="accent-title text-lg font-semibold">Skyline Drift</div>
+              <div className="accent-title text-lg font-semibold">
+                {projectName ?? (projectId ? "Project" : "Select a project")}
+              </div>
             </div>
             <div className="flex flex-1 items-center gap-3 sm:flex-none">
               <div className="relative flex-1 sm:w-64">
@@ -84,12 +179,30 @@ export function AppShell({ children }: AppShellProps) {
                   placeholder="Search tasks, epics, people"
                 />
               </div>
+              {role === "VIEWER" && (
+                <span className="chip">View only</span>
+              )}
               <Link
-                href={`${basePath}/tasks/new`}
-                className="rounded-full bg-accent px-4 py-2 text-sm text-black hover:bg-accent-2"
+                href="/select"
+                className="rounded-full border border-border px-4 py-2 text-sm text-foreground hover:border-accent-2 hover:text-accent-2"
               >
-                Create task
+                Switch
               </Link>
+              {canEdit && basePath && (
+                <Link
+                  href={`${basePath}/tasks/new`}
+                  className="rounded-full bg-accent px-4 py-2 text-sm text-black hover:bg-accent-2"
+                >
+                  Create task
+                </Link>
+              )}
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="rounded-full border border-border px-4 py-2 text-sm text-foreground hover:border-accent-2 hover:text-accent-2"
+              >
+                Sign out
+              </button>
             </div>
           </header>
           <main className="flex-1 overflow-auto px-6 py-6">{children}</main>

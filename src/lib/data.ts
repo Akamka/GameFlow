@@ -8,35 +8,15 @@ export function normalizeParam(value: string | undefined, fallback: string) {
 }
 
 export async function resolveProjectId(projectId: string) {
-  const normalized = normalizeParam(projectId, "demo");
-  if (normalized === "demo") {
-    const team = await prisma.team.upsert({
-      where: { slug: "demo" },
-      update: {},
-      create: { name: "Studio Quest", slug: "demo" },
-    });
-
-    let project = await prisma.project.findFirst({
-      where: { teamId: team.id },
-      orderBy: { createdAt: "asc" },
-    });
-
-    if (!project) {
-      project = await prisma.project.create({
-        data: {
-          teamId: team.id,
-          name: "Skyline Drift",
-          description: "Neon racing RPG with co-op narrative.",
-          status: "ACTIVE",
-          defaultSprintLength: 14,
-        },
-      });
-    }
-
-    return project?.id ?? null;
+  const normalized = normalizeParam(projectId, "");
+  if (!normalized) {
+    return null;
   }
-
-  return normalized;
+  const project = await prisma.project.findUnique({
+    where: { id: normalized },
+    select: { id: true },
+  });
+  return project?.id ?? null;
 }
 
 export async function getTasksForProject(projectId: string) {
@@ -112,6 +92,57 @@ export async function getAssigneesForProject(projectId: string) {
   return users.map((user) => user.name);
 }
 
+export async function getUsersForProject(projectId: string) {
+  const resolvedProjectId = await resolveProjectId(projectId);
+  if (!resolvedProjectId) return [];
+
+  const project = await prisma.project.findUnique({
+    where: { id: resolvedProjectId },
+    select: { teamId: true },
+  });
+  if (!project) return [];
+
+  const members = await prisma.teamMember.findMany({
+    where: { teamId: project.teamId },
+    include: { user: true },
+    orderBy: { user: { name: "asc" } },
+  });
+
+  return members.map((member) => ({
+    id: member.user.id,
+    name: member.user.name,
+  }));
+}
+
+export async function getTeamsWithProjectsForUser(userId: string) {
+  const memberships = await prisma.teamMember.findMany({
+    where: { userId },
+    include: {
+      team: {
+        include: {
+          projects: {
+            orderBy: { createdAt: "asc" },
+          },
+        },
+      },
+    },
+    orderBy: { createdAt: "asc" },
+  });
+
+  return memberships.map((membership) => ({
+    team: membership.team,
+    role: membership.role,
+  }));
+}
+
+export async function getTeamBySlug(teamSlug: string) {
+  const normalized = normalizeParam(teamSlug, "");
+  if (!normalized) {
+    return null;
+  }
+  return prisma.team.findUnique({ where: { slug: normalized } });
+}
+
 export async function getNotesForProject(projectId: string) {
   const resolvedProjectId = await resolveProjectId(projectId);
   if (!resolvedProjectId) return [];
@@ -119,5 +150,25 @@ export async function getNotesForProject(projectId: string) {
   return prisma.stickyNote.findMany({
     where: { projectId: resolvedProjectId },
     orderBy: { updatedAt: "desc" },
+  });
+}
+
+export async function getSprintsForProject(projectId: string) {
+  const resolvedProjectId = await resolveProjectId(projectId);
+  if (!resolvedProjectId) return [];
+
+  return prisma.sprint.findMany({
+    where: { projectId: resolvedProjectId },
+    orderBy: { startDate: "desc" },
+  });
+}
+
+export async function getMilestonesForProject(projectId: string) {
+  const resolvedProjectId = await resolveProjectId(projectId);
+  if (!resolvedProjectId) return [];
+
+  return prisma.milestone.findMany({
+    where: { projectId: resolvedProjectId },
+    orderBy: { dueDate: "asc" },
   });
 }

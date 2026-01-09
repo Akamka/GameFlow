@@ -73,3 +73,13 @@ body {
   font-family: var(--font-mono);
   letter-spacing: 0.02em;
 }
+
+.select-dark {
+  background-color: var(--panel);
+  color: var(--ink);
+}
+
+.select-dark option {
+  background-color: var(--panel);
+  color: var(--ink);
+}
