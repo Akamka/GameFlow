@@ -51,6 +51,35 @@ enum NotificationType {
   SPRINT_END
 }
 
+enum GddTemplateScope {
+  SYSTEM
+  TEAM
+  PERSONAL
+}
+
+enum GddSectionType {
+  GAMEPLAY
+  SYSTEM
+  UX
+  NARRATIVE
+  TECH
+  BALANCE
+  CONTENT
+  PRODUCTION
+  OTHER
+}
+
+enum GddSectionStatus {
+  DRAFT
+  IN_PROGRESS
+  FINAL
+}
+
+enum GddPlanningItemType {
+  EPIC
+  TASK
+}
+
 enum EntityType {
   TASK
 }
@@ -79,6 +108,10 @@ model User {
   notifications    Notification[]
   activityLogs     ActivityLog[] @relation("ActivityActor")
   sentInvites      Invite[]      @relation("InviteSender")
+  createdGddDocs   GameDesignDoc[] @relation("GddCreator")
+  updatedGddDocs   GameDesignDoc[] @relation("GddUpdater")
+  createdGddTemplates GddTemplate[] @relation("GddTemplateCreator")
+  ownedGddSections GameDesignSection[] @relation("GddSectionOwner")
 }
 
 model Team {
@@ -91,6 +124,7 @@ model Team {
   members  TeamMember[]
   projects Project[]
   invites  Invite[]
+  gddTemplates GddTemplate[]
 }
 
 model TeamMember {
@@ -156,6 +190,7 @@ model Project {
   labels       Label[]
   notes        StickyNote[]
   activityLogs ActivityLog[]
+  gddDocs      GameDesignDoc[]
 
   @@index([teamId])
 }
@@ -200,16 +235,19 @@ model Epic {
   color       String   @default("#64748b")
   description String?
   ownerId     String?
+  gddSectionId String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
   project   Project   @relation(fields: [projectId], references: [id])
   milestone Milestone? @relation(fields: [milestoneId], references: [id])
   owner     User?     @relation("EpicOwner", fields: [ownerId], references: [id])
+  gddSection GameDesignSection? @relation(fields: [gddSectionId], references: [id])
   tasks     Task[]
 
   @@index([projectId])
   @@index([milestoneId])
+  @@index([gddSectionId])
 }
 
 model Task {
@@ -231,6 +269,7 @@ model Task {
   spent          Int?
   progressMode   ProgressMode @default(AUTO)
   progressManual Int          @default(0)
+  gddSectionId   String?
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
 
@@ -240,6 +279,7 @@ model Task {
   sprint    Sprint?    @relation(fields: [sprintId], references: [id])
   assignee  User?      @relation("TaskAssignee", fields: [assigneeId], references: [id])
   reporter  User?      @relation("TaskReporter", fields: [reporterId], references: [id])
+  gddSection GameDesignSection? @relation(fields: [gddSectionId], references: [id])
 
   subtasks     Subtask[]
   attachments  Attachment[]
@@ -250,6 +290,7 @@ model Task {
   @@index([projectId])
   @@index([status])
   @@index([assigneeId])
+  @@index([gddSectionId])
 }
 
 model TaskDependency {
@@ -383,4 +424,140 @@ model StickyNote {
   project Project @relation(fields: [projectId], references: [id])
 
   @@index([projectId])
+}
+
+model GameDesignDoc {
+  id          String   @id @default(cuid())
+  projectId   String
+  title       String
+  content     String   @default("")
+  trash       String   @default("")
+  createdById String
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  project   Project @relation(fields: [projectId], references: [id])
+  createdBy User    @relation("GddCreator", fields: [createdById], references: [id])
+  updatedBy User?   @relation("GddUpdater", fields: [updatedById], references: [id])
+  sections  GameDesignSection[]
+
+  @@index([projectId])
+  @@index([createdById])
+}
+
+model GameDesignSection {
+  id              String            @id @default(cuid())
+  docId           String
+  title           String
+  body            String            @default("")
+  level           Int               @default(2)
+  order           Int
+  required        Boolean           @default(false)
+  type            GddSectionType    @default(OTHER)
+  status          GddSectionStatus  @default(DRAFT)
+  group           String?
+  ownerId         String?
+  templateSectionId String?
+  isTrashed       Boolean           @default(false)
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  doc   GameDesignDoc @relation(fields: [docId], references: [id], onDelete: Cascade)
+  owner User?         @relation("GddSectionOwner", fields: [ownerId], references: [id])
+  tasks Task[]
+  epics Epic[]
+
+  @@index([docId])
+  @@index([isTrashed])
+}
+
+model GddTemplate {
+  id          String            @id @default(cuid())
+  teamId      String?
+  scope       GddTemplateScope  @default(TEAM)
+  slug        String            @unique
+  name        String
+  description String?
+  tags        String[]          @default([])
+  version     String?
+  createdById String
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  team       Team?                @relation(fields: [teamId], references: [id])
+  createdBy  User                 @relation("GddTemplateCreator", fields: [createdById], references: [id])
+  groups     GddTemplateGroup[]
+  sections   GddTemplateSection[]
+  links      GddTemplateSectionLink[]
+  planningItems GddTemplatePlanningItem[]
+
+  @@index([teamId])
+  @@index([scope])
+  @@index([createdById])
+}
+
+model GddTemplateGroup {
+  id                  String   @id @default(cuid())
+  templateId          String
+  title               String
+  order               Int
+  collapsedByDefault  Boolean  @default(false)
+
+  template GddTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  sections GddTemplateSection[]
+
+  @@index([templateId])
+}
+
+model GddTemplateSection {
+  id             String           @id @default(cuid())
+  templateId     String
+  groupId        String?
+  title          String
+  type           GddSectionType   @default(OTHER)
+  order          Int
+  level          Int              @default(2)
+  required       Boolean          @default(false)
+  initialContent String           @default("")
+  defaultStatus  GddSectionStatus @default(DRAFT)
+  defaultOwnerId String?
+
+  template GddTemplate      @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  group    GddTemplateGroup? @relation(fields: [groupId], references: [id])
+  linksFrom GddTemplateSectionLink[] @relation("TemplateLinkFrom")
+  linksTo   GddTemplateSectionLink[] @relation("TemplateLinkTo")
+  planningItems GddTemplatePlanningItem[]
+
+  @@index([templateId])
+  @@index([groupId])
+}
+
+model GddTemplateSectionLink {
+  id            String @id @default(cuid())
+  templateId    String
+  fromSectionId String
+  toSectionId   String
+  linkType      String
+
+  template     GddTemplate        @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  fromSection  GddTemplateSection @relation("TemplateLinkFrom", fields: [fromSectionId], references: [id])
+  toSection    GddTemplateSection @relation("TemplateLinkTo", fields: [toSectionId], references: [id])
+
+  @@index([templateId])
+}
+
+model GddTemplatePlanningItem {
+  id                String               @id @default(cuid())
+  templateId        String
+  sectionTemplateId String?
+  type              GddPlanningItemType
+  title             String
+  description       String?
+  order             Int
+
+  template GddTemplate      @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  section  GddTemplateSection? @relation(fields: [sectionTemplateId], references: [id])
+
+  @@index([templateId])
 }

@@ -83,3 +83,238 @@ body {
   background-color: var(--panel);
   color: var(--ink);
 }
+
+.gdd-input {
+  line-height: 1.6;
+}
+
+.gdd-input::selection {
+  background: rgba(103, 232, 249, 0.25);
+}
+
+.gdd-live-input {
+  color: transparent;
+  caret-color: var(--ink);
+}
+
+.gdd-live-overlay {
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.gdd-live-overlay .md-line {
+  min-height: 1.6em;
+  display: block;
+}
+
+.gdd-live-overlay .md-raw {
+  color: var(--ink);
+}
+
+.gdd-live-overlay .md-code,
+.gdd-live-overlay .md-fence,
+.gdd-live-overlay .md-table-line {
+  font-family: var(--font-mono);
+  color: var(--ink-soft);
+}
+
+.gdd-live-overlay .md-h1 {
+  font-size: 1.4rem;
+  font-weight: 600;
+  color: #f97316;
+}
+
+.gdd-live-overlay .md-h2 {
+  font-size: 1.1rem;
+  font-weight: 600;
+  color: #67e8f9;
+}
+
+.gdd-live-overlay .md-h3 {
+  font-size: 1rem;
+  font-weight: 600;
+  color: #f472b6;
+}
+
+.gdd-live-overlay .md-li,
+.gdd-live-overlay .md-task {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.gdd-live-overlay .md-bullet {
+  color: var(--ink-soft);
+  margin-top: 0.2rem;
+}
+
+.gdd-live-overlay .md-quote {
+  border-left: 2px solid var(--accent-2);
+  padding-left: 0.8rem;
+  color: var(--ink-soft);
+}
+
+.gdd-live-overlay .md-code {
+  color: var(--ink);
+  background: rgba(10, 12, 18, 0.65);
+  border-left: 2px solid rgba(103, 232, 249, 0.3);
+  padding-left: 0.6rem;
+}
+
+.gdd-live-overlay .md-fence {
+  color: var(--ink-soft);
+  opacity: 0.6;
+}
+
+.gdd-live-overlay code {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  color: #f5f2ec;
+  background: rgba(10, 12, 18, 0.65);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0 0.25rem;
+}
+
+.gdd-live-overlay .md-check {
+  width: 0.85rem;
+  height: 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  margin-top: 0.25rem;
+  display: inline-block;
+}
+
+.gdd-live-overlay .md-check.checked {
+  background: rgba(103, 232, 249, 0.2);
+  border-color: #67e8f9;
+}
+
+.gdd-markdown h1 {
+  font-size: 1.4rem;
+  font-weight: 600;
+  margin: 0.2rem 0 0.8rem;
+  color: #f97316;
+}
+
+.gdd-markdown h2 {
+  font-size: 1.1rem;
+  font-weight: 600;
+  margin: 1rem 0 0.6rem;
+  color: #67e8f9;
+}
+
+.gdd-markdown h3 {
+  font-size: 1rem;
+  font-weight: 600;
+  margin: 0.8rem 0 0.5rem;
+  color: #f472b6;
+}
+
+.gdd-markdown p {
+  margin: 0.4rem 0 0.6rem;
+  color: var(--ink);
+}
+
+.gdd-markdown ul {
+  margin: 0.4rem 0 0.6rem 1.1rem;
+  list-style: disc;
+}
+
+.gdd-markdown li {
+  margin: 0.2rem 0;
+}
+
+.gdd-markdown strong {
+  color: var(--ink);
+}
+
+.gdd-markdown em {
+  color: var(--ink-soft);
+}
+
+.gdd-markdown pre {
+  margin: 0.6rem 0;
+  padding: 0.75rem 0.9rem;
+  border-radius: 12px;
+  background: rgba(10, 12, 18, 0.75);
+  border: 1px solid var(--line);
+  overflow-x: auto;
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+}
+
+.gdd-markdown code {
+  font-family: var(--font-mono);
+}
+
+.gdd-markdown a,
+.md-link {
+  color: var(--accent-2);
+  text-decoration: underline;
+}
+
+.gdd-markdown hr {
+  border: none;
+  border-top: 1px solid var(--line);
+  margin: 0.8rem 0;
+}
+
+.gdd-markdown blockquote {
+  border-left: 2px solid var(--accent-2);
+  padding-left: 0.8rem;
+  color: var(--ink-soft);
+  margin: 0.6rem 0;
+}
+
+.md-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  border-radius: 999px;
+  padding: 0 0.45rem;
+  background: rgba(103, 232, 249, 0.12);
+  color: #67e8f9;
+  font-size: 0.75em;
+}
+
+.md-embed {
+  border-radius: 8px;
+  padding: 0.1rem 0.4rem;
+  background: rgba(244, 114, 182, 0.18);
+  color: #f472b6;
+  font-size: 0.85em;
+}
+
+.gdd-markdown .md-task {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  list-style: none;
+}
+
+.gdd-markdown .md-task input {
+  accent-color: #67e8f9;
+  width: 0.85rem;
+  height: 0.85rem;
+}
+
+.gdd-markdown .md-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.6rem 0;
+}
+
+.gdd-markdown .md-table th,
+.gdd-markdown .md-table td {
+  border: 1px solid var(--line);
+  padding: 0.4rem 0.6rem;
+  text-align: left;
+}
+
+.gdd-markdown .md-table th {
+  background: rgba(245, 242, 236, 0.04);
+  color: var(--ink);
+}

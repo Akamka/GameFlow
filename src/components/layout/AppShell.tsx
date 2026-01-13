@@ -15,6 +15,7 @@ const navItems = [
   { label: "Timeline", slug: "timeline" },
   { label: "Sprints", slug: "sprints" },
   { label: "Notes", slug: "notes" },
+  { label: "GDD", slug: "gdd" },
   { label: "Settings", slug: "settings" },
 ];
 
@@ -45,6 +46,9 @@ export function AppShell({ children }: AppShellProps) {
     ? `/team/${teamSlug}/project/${projectId}`
     : "";
   const canEdit = role ? role !== "VIEWER" : false;
+  const effectiveRole = projectId ? role : null;
+  const effectiveTeamName = projectId ? teamName : null;
+  const effectiveProjectName = projectId ? projectName : null;
   const navItemsVisible = useMemo(() => {
     if (role === "VIEWER" || role === null) {
       return navItems.filter((item) => item.slug !== "settings");
@@ -53,12 +57,7 @@ export function AppShell({ children }: AppShellProps) {
   }, [role]);
 
   useEffect(() => {
-    if (!projectId) {
-      setRole(null);
-      setTeamName(null);
-      setProjectName(null);
-      return;
-    }
+    if (!projectId) return;
     let active = true;
     const loadRole = async () => {
       try {
@@ -80,11 +79,7 @@ export function AppShell({ children }: AppShellProps) {
   }, [projectId]);
 
   useEffect(() => {
-    if (!projectId) {
-      setTeamName(null);
-      setProjectName(null);
-      return;
-    }
+    if (!projectId) return;
     let active = true;
     const loadMeta = async () => {
       try {
@@ -123,7 +118,7 @@ export function AppShell({ children }: AppShellProps) {
               Workspace
             </div>
             <div className="accent-title text-lg font-semibold">
-              {teamName ?? teamSlug ?? "Workspace"}
+              {effectiveTeamName ?? teamSlug ?? "Workspace"}
             </div>
             <div className="text-xs text-muted">
               {teamSlug ? `/${teamSlug}` : "Select a project"}
@@ -169,7 +164,7 @@ export function AppShell({ children }: AppShellProps) {
                 Project
               </div>
               <div className="accent-title text-lg font-semibold">
-                {projectName ?? (projectId ? "Project" : "Select a project")}
+              {effectiveProjectName ?? (projectId ? "Project" : "Select a project")}
               </div>
             </div>
             <div className="flex flex-1 items-center gap-3 sm:flex-none">
@@ -179,7 +174,7 @@ export function AppShell({ children }: AppShellProps) {
                   placeholder="Search tasks, epics, people"
                 />
               </div>
-              {role === "VIEWER" && (
+              {effectiveRole === "VIEWER" && (
                 <span className="chip">View only</span>
               )}
               <Link
