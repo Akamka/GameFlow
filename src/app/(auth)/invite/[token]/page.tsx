@@ -10,13 +10,14 @@ import {
 
 type InviteAcceptPageProps = {
   params: Promise<{ token: string }>;
-  searchParams?: { error?: string };
+  searchParams?: Promise<{ error?: string }>;
 };
 
 export default async function InviteAcceptPage({
   params,
   searchParams,
 }: InviteAcceptPageProps) {
+  const query = (await searchParams) ?? {};
   const { token } = await params;
   const invite = await prisma.invite.findUnique({
     where: { token },
@@ -93,9 +94,15 @@ export default async function InviteAcceptPage({
           name,
           email: freshInvite.email.toLowerCase(),
           passwordHash,
+          emailVerifiedAt: new Date(),
         },
       });
       await createSession(user.id);
+    } else if (!user.emailVerifiedAt) {
+      user = await prisma.user.update({
+        where: { id: user.id },
+        data: { emailVerifiedAt: new Date() },
+      });
     }
 
     await prisma.teamMember.upsert({
@@ -131,11 +138,11 @@ export default async function InviteAcceptPage({
           Join {invite.team.name} as {invite.role.toLowerCase()}.
         </p>
       </div>
-      {searchParams?.error && (
+      {query.error && (
         <div className="text-xs text-rose-200">
-          {searchParams.error === "missing" && "Fill in all required fields."}
-          {searchParams.error === "invalid" && "Invite is no longer valid."}
-          {searchParams.error === "mismatch" &&
+          {query.error === "missing" && "Fill in all required fields."}
+          {query.error === "invalid" && "Invite is no longer valid."}
+          {query.error === "mismatch" &&
             "Sign in with the invited email."}
         </div>
       )}
@@ -171,6 +178,17 @@ export default async function InviteAcceptPage({
             An account already exists for {invite.email}. Please sign in to
             accept the invite.
           </div>
+          {!existingUser.emailVerifiedAt && (
+            <div className="panel-soft px-4 py-3 text-xs text-muted">
+              Verify {invite.email} to continue.{" "}
+              <Link
+                className="text-foreground underline"
+                href={`/verify?email=${encodeURIComponent(invite.email)}`}
+              >
+                Send verification link
+              </Link>
+            </div>
+          )}
           <Link
             className="inline-flex w-full items-center justify-center rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-black hover:bg-accent-2"
             href="/login"
@@ -207,7 +225,7 @@ export default async function InviteAcceptPage({
             </label>
             <input
               className="w-full rounded-xl border border-border bg-[rgba(245,242,236,0.06)] px-4 py-2 text-sm text-foreground outline-none placeholder:text-muted focus:border-accent-2"
-              placeholder="••••••••"
+              placeholder="********"
               type="password"
               name="password"
               required

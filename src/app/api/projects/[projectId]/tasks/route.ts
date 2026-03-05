@@ -3,6 +3,7 @@ import { TaskPriority, TaskStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { resolveProjectId } from "@/lib/data";
 import { requireProjectRole } from "@/lib/rbac";
+import { emitProjectEvent } from "@/lib/notifications";
 
 export async function GET(
   _request: Request,
@@ -70,6 +71,12 @@ export async function POST(
       priority: (body?.priority ?? TaskPriority.P2) as TaskPriority,
       dueDate: body?.dueDate ? new Date(body.dueDate) : null,
     },
+  });
+
+  emitProjectEvent(resolvedProjectId, "task.created", {
+    id: task.id,
+    title: task.title,
+    status: task.status,
   });
 
   return NextResponse.json({ data: task }, { status: 201 });

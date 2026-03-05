@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { TaskPriority, TaskStatus } from "@prisma/client";
+import { NotificationType, TaskPriority, TaskStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { logActivity } from "@/lib/activity";
 import { getSessionUser } from "@/lib/auth";
@@ -13,6 +13,7 @@ import {
 } from "@/lib/data";
 import { getRoleForProject, hasRole, requireProjectRole } from "@/lib/rbac";
 import { TaskFilters } from "@/components/filters/TaskFilters";
+import { createNotification, emitProjectEvent } from "@/lib/notifications";
 
 const columns = [
   "Title",
@@ -123,6 +124,8 @@ export default async function ListPage({
 
     const auth = await requireProjectRole(resolvedProjectId, "MEMBER");
     if (!auth.ok) return;
+    const actorName = auth.user?.name ?? "Teammate";
+    const actorRole = auth.role ?? "MEMBER";
 
     const taskId = String(formData.get("taskId") ?? "");
     if (!taskId) return;
@@ -135,7 +138,7 @@ export default async function ListPage({
     const taskBefore = await prisma.task.findUnique({ where: { id: taskId } });
     if (!taskBefore) return;
 
-    await prisma.task.update({
+    const updated = await prisma.task.update({
       where: { id: taskId },
       data: {
         status: status ? (status as TaskStatus) : undefined,
@@ -144,11 +147,60 @@ export default async function ListPage({
         assigneeId: assigneeId || null,
       },
     });
+    if (taskBefore.assigneeId !== updated.assigneeId && updated.assigneeId) {
+      await createNotification({
+        userId: updated.assigneeId,
+        type: NotificationType.ASSIGNED,
+        payload: {
+          projectId: taskBefore.projectId,
+          taskId: taskBefore.id,
+          title: taskBefore.title,
+          actorName,
+          actorRole,
+        },
+      });
+    }
+    if (taskBefore.status !== updated.status && updated.assigneeId) {
+      await createNotification({
+        userId: updated.assigneeId,
+        type: NotificationType.STATUS_CHANGE,
+        payload: {
+          projectId: taskBefore.projectId,
+          taskId: taskBefore.id,
+          title: taskBefore.title,
+          status: updated.status,
+          actorName,
+          actorRole,
+        },
+      });
+    }
+    if (
+      taskBefore.status !== updated.status &&
+      updated.status === "BLOCKED" &&
+      updated.assigneeId
+    ) {
+      await createNotification({
+        userId: updated.assigneeId,
+        type: NotificationType.BLOCKED,
+        payload: {
+          projectId: taskBefore.projectId,
+          taskId: taskBefore.id,
+          title: taskBefore.title,
+          actorName,
+          actorRole,
+        },
+      });
+    }
     await logActivity({
       projectId: taskBefore.projectId,
       action: "task.updated",
       entityId: taskId,
       after: { status, priority, dueDate: dueDate || null, assigneeId },
+    });
+
+    emitProjectEvent(taskBefore.projectId, "task.updated", {
+      id: taskId,
+      status: updated.status,
     });
 
     revalidatePath(`/team/${safeTeamSlug}/project/${safeProjectId}/list`);

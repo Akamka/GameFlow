@@ -4,15 +4,19 @@ import { getSessionUser } from "@/lib/auth";
 import { slugify } from "@/lib/slug";
 
 type OnboardingPageProps = {
-  searchParams?: { error?: string };
+  searchParams?: Promise<{ error?: string }>;
 };
 
 export default async function OnboardingPage({
   searchParams,
 }: OnboardingPageProps) {
+  const params = (await searchParams) ?? {};
   const user = await getSessionUser();
   if (!user) {
     redirect("/login");
+  }
+  if (!user.emailVerifiedAt) {
+    redirect(`/verify?email=${encodeURIComponent(user.email)}`);
   }
 
   async function createWorkspace(formData: FormData) {
@@ -105,9 +109,9 @@ export default async function OnboardingPage({
             rows={3}
           />
         </div>
-        {searchParams?.error && (
+        {params.error && (
           <div className="text-xs text-rose-200">
-            {searchParams.error === "missing" && "Fill in the required fields."}
+            {params.error === "missing" && "Fill in the required fields."}
           </div>
         )}
         <button

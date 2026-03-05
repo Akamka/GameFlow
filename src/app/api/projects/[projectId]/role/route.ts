@@ -23,5 +23,5 @@ export async function GET(
     return NextResponse.json({ role: null }, { status: 403 });
   }
 
-  return NextResponse.json({ role });
+  return NextResponse.json({ role, userId: user.id });
 }

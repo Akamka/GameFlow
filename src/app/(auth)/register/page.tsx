@@ -1,13 +1,19 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
-import { createSession, getSessionUser, hashPassword } from "@/lib/auth";
+import {
+  createEmailVerificationToken,
+  getSessionUser,
+  hashPassword,
+} from "@/lib/auth";
+import { sendVerificationEmail } from "@/lib/email";
 
 type RegisterPageProps = {
-  searchParams?: { error?: string };
+  searchParams?: Promise<{ error?: string }>;
 };
 
 export default async function RegisterPage({ searchParams }: RegisterPageProps) {
+  const params = (await searchParams) ?? {};
   const user = await getSessionUser();
   if (user) {
     redirect("/select");
@@ -39,8 +45,14 @@ export default async function RegisterPage({ searchParams }: RegisterPageProps) 
       },
     });
 
-    await createSession(created.id);
-    redirect("/onboarding");
+    const token = await createEmailVerificationToken(created.id);
+    const result = await sendVerificationEmail({
+      to: created.email,
+      name: created.name,
+      token,
+    });
+    const query = result.ok ? "sent=1" : "error=send";
+    redirect(`/verify?email=${encodeURIComponent(created.email)}&${query}`);
   }
 
   return (
@@ -81,16 +93,16 @@ export default async function RegisterPage({ searchParams }: RegisterPageProps) 
           </label>
           <input
             className="w-full rounded-xl border border-border bg-[rgba(245,242,236,0.06)] px-4 py-2 text-sm text-foreground outline-none placeholder:text-muted focus:border-accent-2"
-            placeholder="••••••••"
+            placeholder="********"
             type="password"
             name="password"
             required
           />
         </div>
-        {searchParams?.error && (
+        {params.error && (
           <div className="text-xs text-rose-200">
-            {searchParams.error === "missing" && "All fields are required."}
-            {searchParams.error === "exists" && "Email already in use."}
+            {params.error === "missing" && "All fields are required."}
+            {params.error === "exists" && "Email already in use."}
           </div>
         )}
         <button

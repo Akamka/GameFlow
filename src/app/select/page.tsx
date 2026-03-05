@@ -11,6 +11,9 @@ export default async function SelectProjectPage() {
   if (!user) {
     redirect("/login");
   }
+  if (!user.emailVerifiedAt) {
+    redirect(`/verify?email=${encodeURIComponent(user.email)}`);
+  }
   const memberships = await getTeamsWithProjectsForUser(user.id);
 
   return (

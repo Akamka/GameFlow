@@ -11,6 +11,9 @@ export default async function AppLayout({
   if (!user) {
     redirect("/login");
   }
+  if (!user.emailVerifiedAt) {
+    redirect(`/verify?email=${encodeURIComponent(user.email)}`);
+  }
   return <AppShell>{children}</AppShell>;
 }
 

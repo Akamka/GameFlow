@@ -1,11 +1,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { ProgressMode, TaskPriority, TaskStatus } from "@prisma/client";
+import { NotificationType, ProgressMode, TaskPriority, TaskStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { logActivity } from "@/lib/activity";
 import { getSessionUser } from "@/lib/auth";
 import { getRoleForProject, hasRole, requireProjectRole } from "@/lib/rbac";
+import { createNotification, emitProjectEvent } from "@/lib/notifications";
 import {
   getCommentsForTask,
   getMilestonesForProject,
@@ -69,6 +70,8 @@ export default async function TaskDetailsPage({
 
     const auth = await requireProjectRole(taskData.projectId, "MEMBER");
     if (!auth.ok) return;
+    const actorName = auth.user?.name ?? "Teammate";
+    const actorRole = auth.role ?? "MEMBER";
 
     const status = String(formData.get("status") ?? taskData.status);
     const priority = String(formData.get("priority") ?? taskData.priority);
@@ -81,7 +84,7 @@ export default async function TaskDetailsPage({
     const sprintId = String(formData.get("sprintId") ?? "");
     const milestoneId = String(formData.get("milestoneId") ?? "");
 
-    await prisma.task.update({
+    const updated = await prisma.task.update({
       where: { id: taskData.id },
       data: {
         status: status as TaskStatus,
@@ -95,6 +98,50 @@ export default async function TaskDetailsPage({
         milestoneId: milestoneId || null,
       },
     });
+    if (taskData.assigneeId !== updated.assigneeId && updated.assigneeId) {
+      await createNotification({
+        userId: updated.assigneeId,
+        type: NotificationType.ASSIGNED,
+        payload: {
+          projectId: taskData.projectId,
+          taskId: taskData.id,
+          title: taskData.title,
+          actorName,
+          actorRole,
+        },
+      });
+    }
+    if (taskData.status !== updated.status && updated.assigneeId) {
+      await createNotification({
+        userId: updated.assigneeId,
+        type: NotificationType.STATUS_CHANGE,
+        payload: {
+          projectId: taskData.projectId,
+          taskId: taskData.id,
+          title: taskData.title,
+          status: updated.status,
+          actorName,
+          actorRole,
+        },
+      });
+    }
+    if (
+      taskData.status !== updated.status &&
+      updated.status === "BLOCKED" &&
+      updated.assigneeId
+    ) {
+      await createNotification({
+        userId: updated.assigneeId,
+        type: NotificationType.BLOCKED,
+        payload: {
+          projectId: taskData.projectId,
+          taskId: taskData.id,
+          title: taskData.title,
+          actorName,
+          actorRole,
+        },
+      });
+    }
     await logActivity({
       projectId: taskData.projectId,
       action: "task.updated",
@@ -116,6 +163,11 @@ export default async function TaskDetailsPage({
     );
     revalidatePath(`/team/${safeTeamSlug}/project/${safeProjectId}/list`);
     revalidatePath(`/team/${safeTeamSlug}/project/${safeProjectId}/board`);
+
+    emitProjectEvent(taskData.projectId, "task.updated", {
+      id: taskData.id,
+      status: updated.status,
+    });
   }
 
   async function addSubtask(formData: FormData) {
@@ -123,6 +175,8 @@ export default async function TaskDetailsPage({
 
     const auth = await requireProjectRole(taskData.projectId, "MEMBER");
     if (!auth.ok) return;
+    const actorName = auth.user?.name ?? "Teammate";
+    const actorRole = auth.role ?? "MEMBER";
 
     const title = String(formData.get("title") ?? "").trim();
     if (!title) return;
@@ -198,6 +252,26 @@ export default async function TaskDetailsPage({
       action: "comment.added",
       entityId: taskData.id,
       after: { body },
+    });
+
+    if (taskData.assigneeId && taskData.assigneeId !== author.id) {
+      await createNotification({
+        userId: taskData.assigneeId,
+        type: NotificationType.MENTION,
+        payload: {
+          projectId: taskData.projectId,
+          taskId: taskData.id,
+          title: taskData.title,
+          note: "New comment",
+          actorName,
+          actorRole,
+        },
+      });
+    }
+
+    emitProjectEvent(taskData.projectId, "comment.created", {
+      taskId: taskData.id,
+      authorId: author.id,
     });
 
     revalidatePath(

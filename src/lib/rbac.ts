@@ -38,6 +38,9 @@ export async function requireProjectRole(
   if (!user) {
     return { ok: false, status: 401 as const, user: null, role: null };
   }
+  if (!user.emailVerifiedAt) {
+    return { ok: false, status: 401 as const, user, role: null };
+  }
   const role = await getRoleForProject(user.id, projectId);
   if (!role) {
     return { ok: false, status: 403 as const, user, role: null };
@@ -52,6 +55,9 @@ export async function requireTeamRole(teamId: string, required: TeamRole) {
   const user = await getSessionUser();
   if (!user) {
     return { ok: false, status: 401 as const, user: null, role: null };
+  }
+  if (!user.emailVerifiedAt) {
+    return { ok: false, status: 401 as const, user, role: null };
   }
   const role = await getRoleForTeam(user.id, teamId);
   if (!role) {

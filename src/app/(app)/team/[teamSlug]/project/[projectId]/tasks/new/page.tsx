@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { TaskPriority, TaskStatus } from "@prisma/client";
+import { NotificationType, TaskPriority, TaskStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { logActivity } from "@/lib/activity";
 import { getSessionUser } from "@/lib/auth";
@@ -11,6 +11,7 @@ import {
   resolveProjectId,
 } from "@/lib/data";
 import { getRoleForProject, hasRole, requireProjectRole } from "@/lib/rbac";
+import { createNotification, emitProjectEvent } from "@/lib/notifications";
 
 const priorities = [
   { label: "P0", value: TaskPriority.P0 },
@@ -72,6 +73,9 @@ export default async function NewTaskPage({
     const resolved = await resolveProjectId(safeProjectId);
     if (!resolved) return;
 
+    const actorName = auth.user?.name ?? "Teammate";
+    const actorRole = auth.role ?? "MEMBER";
+
     const created = await prisma.task.create({
       data: {
         projectId: resolved,
@@ -90,6 +94,26 @@ export default async function NewTaskPage({
       action: "task.created",
       entityId: created.id,
       after: { title, priority, status, dueDate: due || null, assigneeId },
+    });
+
+    if (assigneeId && assigneeId !== auth.user?.id) {
+      await createNotification({
+        userId: assigneeId,
+        type: NotificationType.ASSIGNED,
+        payload: {
+          projectId: resolved,
+          taskId: created.id,
+          title: created.title,
+          actorName,
+          actorRole,
+        },
+      });
+    }
+
+    emitProjectEvent(resolved, "task.created", {
+      id: created.id,
+      title: created.title,
+      status: created.status,
     });
 
     redirect(`/team/${safeTeamSlug}/project/${safeProjectId}/list`);

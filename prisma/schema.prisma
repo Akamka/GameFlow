@@ -95,11 +95,14 @@ model User {
   name      String
   avatarUrl String?
   passwordHash String?
+  emailVerifiedAt DateTime?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   memberships      TeamMember[]
   sessions         AuthSession[]
+  verificationTokens EmailVerificationToken[]
+  passwordResetTokens PasswordResetToken[]
   ownedEpics       Epic[]        @relation("EpicOwner")
   reportedTasks    Task[]        @relation("TaskReporter")
   assignedTasks    Task[]        @relation("TaskAssignee")
@@ -149,6 +152,34 @@ model AuthSession {
   createdAt DateTime @default(now())
 
   user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model EmailVerificationToken {
+  id         String   @id @default(cuid())
+  userId     String
+  token      String   @unique
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  consumedAt DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model PasswordResetToken {
+  id         String   @id @default(cuid())
+  userId     String
+  token      String   @unique
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  consumedAt DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@index([expiresAt])

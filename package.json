@@ -12,7 +12,8 @@
     "db:seed": "prisma db seed",
     "postinstall": "prisma generate && node scripts/prisma-link.js",
     "prisma:generate": "prisma generate",
-    "prisma:migrate": "prisma migrate dev"
+    "prisma:migrate": "prisma migrate dev",
+    "notify:due": "node scripts/notify-due.js"
   },
   "prisma": {
     "seed": "node prisma/seed.cjs"
@@ -22,7 +23,9 @@
     "bcryptjs": "^2.4.3",
     "next": "16.1.1",
     "react": "19.2.3",
-    "react-dom": "19.2.3"
+    "react-dom": "19.2.3",
+    "socket.io": "^4.8.3",
+    "socket.io-client": "^4.8.3"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",

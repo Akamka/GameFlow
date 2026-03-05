@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, usePathname } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useParams, usePathname, useRouter } from "next/navigation";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { CommandPalette } from "@/components/layout/CommandPalette";
+import { NotificationBell } from "@/components/layout/NotificationBell";
 
 type AppShellProps = {
   children: React.ReactNode;
@@ -25,9 +27,14 @@ export function AppShell({ children }: AppShellProps) {
     projectId?: string;
   }>();
   const pathname = usePathname();
+  const router = useRouter();
   const [role, setRole] = useState<string | null>(null);
   const [teamName, setTeamName] = useState<string | null>(null);
   const [projectName, setProjectName] = useState<string | null>(null);
+  const [userId, setUserId] = useState<string | null>(null);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [searchValue, setSearchValue] = useState("");
+  const socketRef = useRef<import("socket.io-client").Socket | null>(null);
   const handleLogout = async () => {
     await fetch("/api/auth/logout", { method: "POST" });
     window.location.href = "/login";
@@ -46,6 +53,7 @@ export function AppShell({ children }: AppShellProps) {
     ? `/team/${teamSlug}/project/${projectId}`
     : "";
   const canEdit = role ? role !== "VIEWER" : false;
+  const canSeeSettings = role ? role !== "VIEWER" : false;
   const effectiveRole = projectId ? role : null;
   const effectiveTeamName = projectId ? teamName : null;
   const effectiveProjectName = projectId ? projectName : null;
@@ -63,13 +71,22 @@ export function AppShell({ children }: AppShellProps) {
       try {
         const response = await fetch(`/api/projects/${projectId}/role`);
         if (!response.ok) {
-          if (active) setRole(null);
+          if (active) {
+            setRole(null);
+            setUserId(null);
+          }
           return;
         }
         const data = await response.json();
-        if (active) setRole(data?.role ?? null);
+        if (active) {
+          setRole(data?.role ?? null);
+          setUserId(data?.userId ?? null);
+        }
       } catch {
-        if (active) setRole(null);
+        if (active) {
+          setRole(null);
+          setUserId(null);
+        }
       }
     };
     loadRole();
@@ -77,6 +94,50 @@ export function AppShell({ children }: AppShellProps) {
       active = false;
     };
   }, [projectId]);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey)) return;
+      if (event.key.toLowerCase() !== "k") return;
+      event.preventDefault();
+      setPaletteOpen(true);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!projectId || !userId) return;
+    let mounted = true;
+    const connect = async () => {
+      const { io } = await import("socket.io-client");
+      const socket = io({
+        path: "/api/socket",
+        query: { projectId, userId },
+      });
+      socketRef.current = socket;
+      const refresh = () => {
+        if (mounted) router.refresh();
+      };
+      socket.on("task.updated", refresh);
+      socket.on("task.created", refresh);
+      socket.on("comment.created", refresh);
+    };
+    connect();
+    return () => {
+      mounted = false;
+      socketRef.current?.disconnect();
+      socketRef.current = null;
+    };
+  }, [projectId, router, userId]);
+
+  const handleSearchSubmit = () => {
+    const trimmed = searchValue.trim();
+    if (!trimmed || !basePath) return;
+    router.push(`${basePath}/list?q=${encodeURIComponent(trimmed)}`);
+  };
 
   useEffect(() => {
     if (!projectId) return;
@@ -171,12 +232,26 @@ export function AppShell({ children }: AppShellProps) {
               <div className="relative flex-1 sm:w-64">
                 <input
                   className="w-full rounded-full border border-border bg-[rgba(245,242,236,0.06)] px-4 py-2 text-sm text-foreground outline-none placeholder:text-muted focus:border-accent-2"
-                  placeholder="Search tasks, epics, people"
+                  placeholder="Search tasks, epics, people (Ctrl+K)"
+                  value={searchValue}
+                  onChange={(event) => setSearchValue(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      handleSearchSubmit();
+                    }
+                  }}
                 />
               </div>
               {effectiveRole === "VIEWER" && (
                 <span className="chip">View only</span>
               )}
+              <NotificationBell
+                userId={userId}
+                projectId={projectId}
+                teamSlug={teamSlug}
+                basePath={basePath}
+              />
               <Link
                 href="/select"
                 className="rounded-full border border-border px-4 py-2 text-sm text-foreground hover:border-accent-2 hover:text-accent-2"
@@ -203,6 +278,15 @@ export function AppShell({ children }: AppShellProps) {
           <main className="flex-1 overflow-auto px-6 py-6">{children}</main>
         </div>
       </div>
+      <CommandPalette
+        open={paletteOpen}
+        onOpenChange={setPaletteOpen}
+        projectId={projectId}
+        teamSlug={teamSlug}
+        basePath={basePath}
+        canEdit={canEdit}
+        canSeeSettings={canSeeSettings}
+      />
     </div>
   );
 }

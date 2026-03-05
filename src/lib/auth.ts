@@ -5,6 +5,8 @@ import crypto from "crypto";
 
 const SESSION_COOKIE = "gf_session";
 const SESSION_TTL_DAYS = 30;
+const EMAIL_VERIFY_TTL_HOURS = 24;
+const RESET_TTL_HOURS = 2;
 
 export async function hashPassword(password: string) {
   return bcrypt.hash(password, 10);
@@ -35,6 +37,40 @@ export async function createSession(userId: string) {
     path: "/",
     expires: expiresAt,
   });
+}
+
+export async function createEmailVerificationToken(userId: string) {
+  const token = crypto.randomUUID();
+  const expiresAt = new Date(
+    Date.now() + EMAIL_VERIFY_TTL_HOURS * 60 * 60 * 1000
+  );
+
+  await prisma.emailVerificationToken.deleteMany({ where: { userId } });
+  await prisma.emailVerificationToken.create({
+    data: {
+      userId,
+      token,
+      expiresAt,
+    },
+  });
+
+  return token;
+}
+
+export async function createPasswordResetToken(userId: string) {
+  const token = crypto.randomUUID();
+  const expiresAt = new Date(Date.now() + RESET_TTL_HOURS * 60 * 60 * 1000);
+
+  await prisma.passwordResetToken.deleteMany({ where: { userId } });
+  await prisma.passwordResetToken.create({
+    data: {
+      userId,
+      token,
+      expiresAt,
+    },
+  });
+
+  return token;
 }
 
 export async function clearSession() {
